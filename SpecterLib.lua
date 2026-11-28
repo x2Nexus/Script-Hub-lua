@@ -1,6 +1,6 @@
 -- ============================================================
--- SPECTER UI LIBRARY | COMPLETE SOURCE CODE (v1.0)
--- Custom Cyber-Blue & Groupbox Architecture
+-- SPECTER UI LIBRARY | v2.0 PREMIUM SOURCE CODE
+-- Complete Engine: KeySystem, Loading, Watermark, ColorPicker & Cyber-Glass UI
 -- ============================================================
 local SpecterLib = {}
 SpecterLib.__index = SpecterLib
@@ -8,16 +8,16 @@ SpecterLib.__index = SpecterLib
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
 local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 
--- เคลียร์ตัวเก่าทิ้งอัตโนมัติถ้ารันซ้ำ
 if getgenv().SpecterLibCleanup then
     pcall(getgenv().SpecterLibCleanup)
 end
 
--- คลังไอคอนในตัว
 local Icons = {
     home = "rbxassetid://10723407389",
     info = "rbxassetid://10723415903",
@@ -29,7 +29,8 @@ local Icons = {
     user = "rbxassetid://10747373176",
     sliders = "rbxassetid://10734963400",
     bell = "rbxassetid://10709775704",
-    zap = "rbxassetid://10747384394"
+    zap = "rbxassetid://10747384394",
+    palette = "rbxassetid://10734910430"
 }
 
 local function GetIcon(name)
@@ -63,10 +64,9 @@ local function Tween(inst, duration, props, style, dir)
     return tw
 end
 
--- เอฟเฟกต์ขอบวิ่ง Cyber Blue
 local function ApplySnakeBorder(uiStroke, baseColor, speed)
     local h, s, v = baseColor:ToHSV()
-    local darkColor = Color3.fromHSV(h, s, v * 0.2)
+    local darkColor = Color3.fromHSV(h, s, v * 0.18)
     local brightColor = Color3.fromRGB(255, 255, 255)
 
     local gradient = Create("UIGradient", {
@@ -91,29 +91,35 @@ local function ApplySnakeBorder(uiStroke, baseColor, speed)
     return tween
 end
 
--- ชุดสีหลัก
 SpecterLib.Theme = {
-    Background = Color3.fromRGB(11, 13, 18),
-    Topbar = Color3.fromRGB(15, 18, 26),
-    Sidebar = Color3.fromRGB(13, 16, 23),
-    Section = Color3.fromRGB(16, 20, 29),
-    Element = Color3.fromRGB(22, 27, 39),
-    ElementHover = Color3.fromRGB(29, 36, 52),
-    Border = Color3.fromRGB(32, 43, 65),
+    Background = Color3.fromRGB(10, 12, 17),
+    BackgroundGrad = Color3.fromRGB(15, 18, 26),
+    Topbar = Color3.fromRGB(14, 17, 25),
+    Sidebar = Color3.fromRGB(12, 15, 22),
+    Section = Color3.fromRGB(15, 19, 28),
+    Element = Color3.fromRGB(21, 26, 38),
+    ElementHover = Color3.fromRGB(28, 35, 51),
+    Border = Color3.fromRGB(32, 43, 66),
     Accent = Color3.fromRGB(0, 170, 255),
-    AccentLight = Color3.fromRGB(90, 210, 255),
-    Text = Color3.fromRGB(242, 244, 248),
-    TextMuted = Color3.fromRGB(130, 140, 158),
-    Online = Color3.fromRGB(45, 210, 115)
+    AccentLight = Color3.fromRGB(95, 215, 255),
+    Text = Color3.fromRGB(242, 245, 250),
+    TextMuted = Color3.fromRGB(128, 139, 158),
+    Success = Color3.fromRGB(45, 200, 120),
+    Warning = Color3.fromRGB(245, 175, 50),
+    Error = Color3.fromRGB(220, 65, 70)
 }
 
 function SpecterLib:CreateWindow(options)
     options = options or {}
     local Title = options.Title or "Specter Hub"
-    local SubTitle = options.SubTitle or "v1.0"
+    local SubTitle = options.SubTitle or "v2.0"
     local Logo = options.Logo or "rbxthumb://type=Asset&id=134948262267804&w=420&h=420"
-    local Size = options.Size or UDim2.fromOffset(610, 435)
+    local Size = options.Size or UDim2.fromOffset(620, 445)
     local ToggleKey = options.MinimizeKey or Enum.KeyCode.K
+
+    local KeyCfg = options.KeySystem or {}
+    local LoadCfg = options.Loading or {}
+    local WatermarkCfg = options.Watermark or {}
 
     local targetParent = (gethui and gethui()) or CoreGui or LocalPlayer:WaitForChild("PlayerGui")
     if targetParent:FindFirstChild("SpecterLib_UI") then
@@ -121,9 +127,14 @@ function SpecterLib:CreateWindow(options)
     end
 
     local Connections = {}
+    local ActiveTweens = {}
     local function Track(conn)
         table.insert(Connections, conn)
         return conn
+    end
+    local function TrackTween(tw)
+        table.insert(ActiveTweens, tw)
+        return tw
     end
 
     local ScreenGui = Create("ScreenGui", {
@@ -131,48 +142,123 @@ function SpecterLib:CreateWindow(options)
         ResetOnSpawn = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
         IgnoreGuiInset = true,
+        DisplayOrder = 100,
         Parent = targetParent
     })
 
-    -- Wrapper สำหรับวางเงาและย่อ/ขยายสมูทๆ โดยไม่โดน ClipsDescendants ตัด
+    -- ========================================================
+    -- WATERMARK HUD (ลอยมุมซ้ายบน)
+    -- ========================================================
+    local WatermarkFrame = Create("Frame", {
+        Name = "Watermark",
+        Size = UDim2.fromOffset(310, 30),
+        Position = UDim2.new(0, 16, 0, 14),
+        BackgroundColor3 = self.Theme.Topbar,
+        BorderSizePixel = 0,
+        Visible = false,
+        Parent = ScreenGui
+    })
+    Create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = WatermarkFrame })
+    Create("UIGradient", {
+        Color = ColorSequence.new(self.Theme.BackgroundGrad, self.Theme.Background),
+        Rotation = 90,
+        Parent = WatermarkFrame
+    })
+    local WmStroke = Create("UIStroke", {
+        Color = Color3.fromRGB(255, 255, 255),
+        Thickness = 1.2,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        Parent = WatermarkFrame
+    })
+    TrackTween(ApplySnakeBorder(WmStroke, self.Theme.Accent, 4.5))
+
+    Create("ImageLabel", {
+        Size = UDim2.fromOffset(18, 18),
+        Position = UDim2.new(0, 8, 0.5, -9),
+        BackgroundTransparency = 1,
+        Image = Logo,
+        Parent = WatermarkFrame
+    })
+
+    local WmLabel = Create("TextLabel", {
+        Size = UDim2.new(1, -34, 1, 0),
+        Position = UDim2.new(0, 32, 0, 0),
+        BackgroundTransparency = 1,
+        RichText = true,
+        Text = string.format('<b>%s</b>  <font color="#00AAFF">|</font>  %s', string.upper(Title), SubTitle),
+        TextColor3 = self.Theme.Text,
+        TextSize = 11,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = WatermarkFrame
+    })
+
+    local wmBaseText = WatermarkCfg.Text or (string.upper(Title) .. " | " .. SubTitle)
+    local wmEnabled = WatermarkCfg.Enabled == true
+    local wmTimer, wmFrames = 0, 0
+    Track(RunService.RenderStepped:Connect(function(dt)
+        if not WatermarkFrame.Visible then return end
+        wmFrames = wmFrames + 1
+        wmTimer = wmTimer + dt
+        if wmTimer >= 0.8 then
+            local fps = math.floor(wmFrames / wmTimer)
+            local ping = 0
+            pcall(function()
+                ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+            end)
+            WmLabel.Text = string.format('<b>%s</b>  <font color="#00AAFF">|</font>  %d FPS  <font color="#00AAFF">|</font>  %d ms', wmBaseText, fps, ping)
+            WatermarkFrame.Size = UDim2.fromOffset(math.max(240, WmLabel.TextBounds.X + 46), 30)
+            wmFrames = 0
+            wmTimer = 0
+        end
+    end))
+
+    -- ========================================================
+    -- MAIN WINDOW CONTAINER
+    -- ========================================================
+    local hasGate = (KeyCfg.Enabled == true) or (LoadCfg.Enabled == true)
+
     local Wrapper = Create("Frame", {
         Name = "Wrapper",
         Size = Size,
         Position = UDim2.fromScale(0.5, 0.5),
         AnchorPoint = Vector2.new(0.5, 0.5),
         BackgroundTransparency = 1,
+        Visible = not hasGate,
         Parent = ScreenGui
     })
 
-    local UIScale = Create("UIScale", { Scale = 0.94, Parent = Wrapper })
-    Tween(UIScale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+    local UIScale = Create("UIScale", { Scale = hasGate and 0.92 or 1, Parent = Wrapper })
 
-    -- Drop Shadow
     Create("ImageLabel", {
         Name = "Shadow",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
-        Size = UDim2.new(1, 44, 1, 44),
+        Size = UDim2.new(1, 48, 1, 48),
         BackgroundTransparency = 1,
         Image = "rbxassetid://6014261993",
         ImageColor3 = Color3.fromRGB(0, 0, 0),
-        ImageTransparency = 0.35,
+        ImageTransparency = 0.28,
         ScaleType = Enum.ScaleType.Slice,
         SliceCenter = Rect.new(49, 49, 450, 450),
         ZIndex = 0,
         Parent = Wrapper
     })
 
-    -- กรอบหน้าต่างหลัก
     local Main = Create("Frame", {
         Name = "Main",
         Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = self.Theme.Background,
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Parent = Wrapper
     })
     Create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = Main })
+    Create("UIGradient", {
+        Color = ColorSequence.new(self.Theme.BackgroundGrad, self.Theme.Background),
+        Rotation = 135,
+        Parent = Main
+    })
 
     local MainStroke = Create("UIStroke", {
         Color = Color3.fromRGB(255, 255, 255),
@@ -180,40 +266,51 @@ function SpecterLib:CreateWindow(options)
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
         Parent = Main
     })
-    local borderTween = ApplySnakeBorder(MainStroke, self.Theme.Accent, 4.0)
+    TrackTween(ApplySnakeBorder(MainStroke, self.Theme.Accent, 4.0))
 
-    -- ==========================================
+    -- ========================================================
     -- TOPBAR
-    -- ==========================================
+    -- ========================================================
     local Topbar = Create("Frame", {
         Name = "Topbar",
-        Size = UDim2.new(1, 0, 0, 44),
+        Size = UDim2.new(1, 0, 0, 46),
         BackgroundColor3 = self.Theme.Topbar,
         BorderSizePixel = 0,
         Parent = Main
     })
-    Create("Frame", {
+
+    -- เส้นแสงสีฟ้าเรืองแสงใต้ Topbar
+    local TopGlowLine = Create("Frame", {
         Size = UDim2.new(1, 0, 0, 1),
         Position = UDim2.new(0, 0, 1, -1),
-        BackgroundColor3 = self.Theme.Border,
+        BackgroundColor3 = self.Theme.Accent,
         BorderSizePixel = 0,
         Parent = Topbar
     })
+    Create("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.85),
+            NumberSequenceKeypoint.new(0.25, 0.1),
+            NumberSequenceKeypoint.new(0.75, 0.1),
+            NumberSequenceKeypoint.new(1, 0.85)
+        }),
+        Parent = TopGlowLine
+    })
 
     Create("ImageLabel", {
-        Size = UDim2.fromOffset(24, 24),
-        Position = UDim2.new(0, 14, 0.5, -12),
+        Size = UDim2.fromOffset(25, 25),
+        Position = UDim2.new(0, 14, 0.5, -12.5),
         BackgroundTransparency = 1,
         Image = Logo,
         Parent = Topbar
     })
 
     Create("TextLabel", {
-        Size = UDim2.new(0, 320, 1, 0),
-        Position = UDim2.new(0, 46, 0, 0),
+        Size = UDim2.new(0, 340, 1, 0),
+        Position = UDim2.new(0, 47, 0, 0),
         BackgroundTransparency = 1,
         RichText = true,
-        Text = string.format('<b>%s</b>  <font color="#00AAFF">|  %s</font>', Title, SubTitle),
+        Text = string.format('<b>%s</b>  <font color="#00AAFF">|  %s</font>', string.upper(Title), SubTitle),
         TextColor3 = self.Theme.Text,
         TextSize = 13,
         Font = Enum.Font.Gotham,
@@ -249,16 +346,16 @@ function SpecterLib:CreateWindow(options)
 
     MinBtn.MouseEnter:Connect(function() Tween(MinBtn, 0.15, { BackgroundColor3 = self.Theme.ElementHover, TextColor3 = self.Theme.Text }) end)
     MinBtn.MouseLeave:Connect(function() Tween(MinBtn, 0.15, { BackgroundColor3 = self.Theme.Element, TextColor3 = self.Theme.TextMuted }) end)
-    CloseBtn.MouseEnter:Connect(function() Tween(CloseBtn, 0.15, { BackgroundColor3 = Color3.fromRGB(200, 60, 60), TextColor3 = Color3.fromRGB(255, 255, 255) }) end)
+    CloseBtn.MouseEnter:Connect(function() Tween(CloseBtn, 0.15, { BackgroundColor3 = self.Theme.Error, TextColor3 = Color3.fromRGB(255, 255, 255) }) end)
     CloseBtn.MouseLeave:Connect(function() Tween(CloseBtn, 0.15, { BackgroundColor3 = self.Theme.Element, TextColor3 = self.Theme.TextMuted }) end)
 
-    -- ==========================================
-    -- SIDEBAR + USER PROFILE CARD
-    -- ==========================================
+    -- ========================================================
+    -- SIDEBAR & USER CARD
+    -- ========================================================
     local Sidebar = Create("Frame", {
         Name = "Sidebar",
-        Size = UDim2.new(0, 160, 1, -44),
-        Position = UDim2.new(0, 0, 0, 44),
+        Size = UDim2.new(0, 162, 1, -46),
+        Position = UDim2.new(0, 0, 0, 46),
         BackgroundColor3 = self.Theme.Sidebar,
         BorderSizePixel = 0,
         Parent = Main
@@ -282,7 +379,6 @@ function SpecterLib:CreateWindow(options)
     })
     Create("UIListLayout", { Padding = UDim.new(0, 6), Parent = TabHolder })
 
-    -- การ์ดโปรไฟล์มุมซ้ายล่าง
     local UserCard = Create("Frame", {
         Name = "UserCard",
         Size = UDim2.new(1, -16, 0, 50),
@@ -304,11 +400,10 @@ function SpecterLib:CreateWindow(options)
     Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = Avatar })
     Create("UIStroke", { Color = self.Theme.Accent, Thickness = 1.2, Parent = Avatar })
 
-    -- จุดไฟสถานะสีเขียว
     local StatusDot = Create("Frame", {
         Size = UDim2.fromOffset(9, 9),
         Position = UDim2.new(0, 33, 0.5, 8),
-        BackgroundColor3 = self.Theme.Online,
+        BackgroundColor3 = self.Theme.Success,
         BorderSizePixel = 0,
         Parent = UserCard
     })
@@ -319,9 +414,7 @@ function SpecterLib:CreateWindow(options)
         local ok, thumb = pcall(function()
             return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
         end)
-        if ok and thumb then
-            Avatar.Image = thumb
-        end
+        if ok and thumb then Avatar.Image = thumb end
     end)
 
     Create("TextLabel", {
@@ -341,7 +434,7 @@ function SpecterLib:CreateWindow(options)
         Size = UDim2.new(1, -52, 0, 14),
         Position = UDim2.new(0, 48, 0, 25),
         BackgroundTransparency = 1,
-        Text = "Specter Member",
+        Text = "Specter Verified",
         TextColor3 = self.Theme.Accent,
         TextSize = 10,
         Font = Enum.Font.GothamMedium,
@@ -349,22 +442,21 @@ function SpecterLib:CreateWindow(options)
         Parent = UserCard
     })
 
-    -- Container หน้าเนื้อหา
     local Container = Create("Frame", {
         Name = "Container",
-        Size = UDim2.new(1, -160, 1, -44),
-        Position = UDim2.new(0, 160, 0, 44),
+        Size = UDim2.new(1, -162, 1, -46),
+        Position = UDim2.new(0, 162, 0, 46),
         BackgroundTransparency = 1,
         Parent = Main
     })
 
-    -- ==========================================
-    -- NOTIFICATION HOLDER (มุมขวาล่าง)
-    -- ==========================================
+    -- ========================================================
+    -- NOTIFICATIONS
+    -- ========================================================
     local NotifyHolder = Create("Frame", {
         Name = "Notifications",
-        Size = UDim2.new(0, 260, 1, -30),
-        Position = UDim2.new(1, -275, 0, 15),
+        Size = UDim2.new(0, 270, 1, -30),
+        Position = UDim2.new(1, -285, 0, 15),
         BackgroundTransparency = 1,
         ZIndex = 50,
         Parent = ScreenGui
@@ -377,9 +469,7 @@ function SpecterLib:CreateWindow(options)
         Parent = NotifyHolder
     })
 
-    -- ==========================================
-    -- DRAGGING SYSTEM
-    -- ==========================================
+    -- Dragging
     local dragging, dragStart, startPos
     Topbar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -388,34 +478,50 @@ function SpecterLib:CreateWindow(options)
             startPos = Wrapper.Position
         end
     end)
-
     Track(UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             Wrapper.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end))
-
     Track(UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
         end
     end))
 
-    -- ==========================================
-    -- WINDOW METHODS
-    -- ==========================================
+    -- ========================================================
+    -- WINDOW API
+    -- ========================================================
     local Window = {
         Tabs = {},
         MinimizeKey = ToggleKey,
-        Visible = true
+        Visible = not hasGate
     }
+
+    function Window:SetWatermark(text)
+        wmBaseText = text
+    end
+
+    function Window:ToggleWatermark(state)
+        wmEnabled = state
+        WatermarkFrame.Visible = state
+    end
 
     function Window:Notify(nOptions)
         nOptions = nOptions or {}
         local NTitle = nOptions.Title or "Specter Hub"
         local NContent = nOptions.Content or ""
         local Duration = nOptions.Duration or 3.5
+        local NType = string.lower(nOptions.Type or "info")
+
+        local typeColors = {
+            info = SpecterLib.Theme.Accent,
+            success = SpecterLib.Theme.Success,
+            warning = SpecterLib.Theme.Warning,
+            error = SpecterLib.Theme.Error
+        }
+        local accentCol = typeColors[NType] or SpecterLib.Theme.Accent
 
         local Card = Create("Frame", {
             Size = UDim2.new(1, 0, 0, 0),
@@ -426,7 +532,7 @@ function SpecterLib:CreateWindow(options)
             Parent = NotifyHolder
         })
         Create("UICorner", { CornerRadius = UDim.new(0, 8), Parent = Card })
-        Create("UIStroke", { Color = SpecterLib.Theme.Accent, Thickness = 1.2, Parent = Card })
+        Create("UIStroke", { Color = accentCol, Thickness = 1.2, Parent = Card })
 
         local Body = Create("Frame", {
             Size = UDim2.new(1, 0, 0, 0),
@@ -441,7 +547,7 @@ function SpecterLib:CreateWindow(options)
             Size = UDim2.new(1, 0, 0, 15),
             BackgroundTransparency = 1,
             Text = NTitle,
-            TextColor3 = SpecterLib.Theme.Accent,
+            TextColor3 = accentCol,
             TextSize = 12,
             Font = Enum.Font.GothamBold,
             TextXAlignment = Enum.TextXAlignment.Left,
@@ -463,15 +569,13 @@ function SpecterLib:CreateWindow(options)
             Parent = Body
         })
 
-        -- แถบเวลาวิ่งถอยหลังด้านล่าง
         local TimerBar = Create("Frame", {
             Size = UDim2.new(1, 0, 0, 2),
             Position = UDim2.new(0, 0, 1, -2),
-            BackgroundColor3 = SpecterLib.Theme.Accent,
+            BackgroundColor3 = accentCol,
             BorderSizePixel = 0,
             Parent = Card
         })
-
         Tween(TimerBar, Duration, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
 
         task.delay(Duration, function()
@@ -487,19 +591,19 @@ function SpecterLib:CreateWindow(options)
         self.Visible = not self.Visible
         if self.Visible then
             Wrapper.Visible = true
-            Tween(UIScale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back)
+            Tween(UIScale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back)
         else
             local tw = Tween(UIScale, 0.15, { Scale = 0.92 })
             tw.Completed:Connect(function()
-                if not self.Visible then
-                    Wrapper.Visible = false
-                end
+                if not self.Visible then Wrapper.Visible = false end
             end)
         end
     end
 
     function Window:Destroy()
-        pcall(function() borderTween:Cancel() end)
+        for _, tw in ipairs(ActiveTweens) do
+            pcall(function() tw:Cancel() end)
+        end
         for _, c in ipairs(Connections) do
             pcall(function() c:Disconnect() end)
         end
@@ -519,27 +623,246 @@ function SpecterLib:CreateWindow(options)
         end
     end))
 
-    -- ==========================================
-    -- TAB SYSTEM
-    -- ==========================================
+    -- ========================================================
+    -- BUILT-IN KEY SYSTEM & LOADING SEQUENCE
+    -- ========================================================
+    local function RevealMainWindow()
+        Wrapper.Visible = true
+        Window.Visible = true
+        WatermarkFrame.Visible = wmEnabled
+        Tween(UIScale, 0.28, { Scale = 1 }, Enum.EasingStyle.Back)
+    end
+
+    if hasGate then
+        task.spawn(function()
+            local GateCard = Create("Frame", {
+                Name = "GateCard",
+                Size = UDim2.fromOffset(380, 195),
+                Position = UDim2.fromScale(0.5, 0.5),
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                BackgroundColor3 = self.Theme.Section,
+                BorderSizePixel = 0,
+                ZIndex = 200,
+                Parent = ScreenGui
+            })
+            Create("UICorner", { CornerRadius = UDim.new(0, 12), Parent = GateCard })
+            Create("UIGradient", {
+                Color = ColorSequence.new(self.Theme.BackgroundGrad, self.Theme.Background),
+                Rotation = 135,
+                Parent = GateCard
+            })
+
+            local GateStroke = Create("UIStroke", {
+                Color = Color3.fromRGB(255, 255, 255),
+                Thickness = 1.6,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+                Parent = GateCard
+            })
+            local gateTween = TrackTween(ApplySnakeBorder(GateStroke, self.Theme.Accent, 3.0))
+
+            Create("ImageLabel", {
+                Size = UDim2.fromOffset(26, 26),
+                Position = UDim2.new(0, 18, 0, 16),
+                BackgroundTransparency = 1,
+                Image = Logo,
+                Parent = GateCard
+            })
+
+            Create("TextLabel", {
+                Size = UDim2.new(1, -90, 0, 26),
+                Position = UDim2.new(0, 52, 0, 16),
+                BackgroundTransparency = 1,
+                RichText = true,
+                Text = string.format('<b>%s</b>  <font color="#00AAFF">|  %s</font>', string.upper(Title), SubTitle),
+                TextColor3 = self.Theme.Text,
+                TextSize = 14,
+                Font = Enum.Font.Gotham,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = GateCard
+            })
+
+            local GateClose = Create("TextButton", {
+                Size = UDim2.fromOffset(26, 26),
+                Position = UDim2.new(1, -40, 0, 16),
+                BackgroundColor3 = self.Theme.Element,
+                Text = "✕",
+                TextColor3 = self.Theme.TextMuted,
+                TextSize = 12,
+                Font = Enum.Font.GothamBold,
+                Parent = GateCard
+            })
+            Create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = GateClose })
+            GateClose.MouseButton1Click:Connect(function() Window:Destroy() end)
+
+            local GateStatus = Create("TextLabel", {
+                Size = UDim2.new(1, -36, 0, 18),
+                Position = UDim2.new(0, 18, 0, 54),
+                BackgroundTransparency = 1,
+                Text = LoadCfg.Title or "Initializing Specter Engine...",
+                TextColor3 = self.Theme.TextMuted,
+                TextSize = 11,
+                Font = Enum.Font.GothamMedium,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Parent = GateCard
+            })
+
+            local LoadBarBg = Create("Frame", {
+                Size = UDim2.new(1, -36, 0, 6),
+                Position = UDim2.new(0, 18, 0, 84),
+                BackgroundColor3 = self.Theme.Background,
+                BorderSizePixel = 0,
+                Parent = GateCard
+            })
+            Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = LoadBarBg })
+
+            local LoadBarFill = Create("Frame", {
+                Size = UDim2.new(0, 0, 1, 0),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                BorderSizePixel = 0,
+                Parent = LoadBarBg
+            })
+            Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = LoadBarFill })
+            Create("UIGradient", {
+                Color = ColorSequence.new(self.Theme.Accent, self.Theme.AccentLight),
+                Parent = LoadBarFill
+            })
+
+            local loadDur = (LoadCfg.Enabled ~= false) and (LoadCfg.Duration or 1.2) or 0.1
+            Tween(LoadBarFill, loadDur, { Size = UDim2.new(1, 0, 1, 0) })
+            task.wait(loadDur + 0.05)
+
+            if not GateCard or not GateCard.Parent then return end
+
+            if KeyCfg.Enabled then
+                LoadBarBg.Visible = false
+                GateStatus.Text = KeyCfg.Note or "Enter access key to continue"
+
+                local KeyInput = Create("TextBox", {
+                    Size = UDim2.new(1, -36, 0, 38),
+                    Position = UDim2.new(0, 18, 0, 82),
+                    BackgroundColor3 = self.Theme.Element,
+                    PlaceholderText = "Enter Key...",
+                    PlaceholderColor3 = self.Theme.TextMuted,
+                    Text = "",
+                    TextColor3 = self.Theme.Text,
+                    TextSize = 12,
+                    Font = Enum.Font.GothamMedium,
+                    ClearTextOnFocus = false,
+                    Parent = GateCard
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = KeyInput })
+                local InputStroke = Create("UIStroke", { Color = self.Theme.Border, Thickness = 1, Parent = KeyInput })
+
+                local VerifyBtn = Create("TextButton", {
+                    Size = UDim2.new(0.62, -21, 0, 36),
+                    Position = UDim2.new(0, 18, 0, 134),
+                    BackgroundColor3 = self.Theme.Accent,
+                    Text = "Verify Access",
+                    TextColor3 = Color3.fromRGB(255, 255, 255),
+                    TextSize = 12,
+                    Font = Enum.Font.GothamBold,
+                    Parent = GateCard
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = VerifyBtn })
+
+                local CopyBtn = Create("TextButton", {
+                    Size = UDim2.new(0.38, -21, 0, 36),
+                    Position = UDim2.new(0.62, 3, 0, 134),
+                    BackgroundColor3 = self.Theme.Element,
+                    Text = KeyCfg.CopyText or "Get Key",
+                    TextColor3 = self.Theme.Text,
+                    TextSize = 12,
+                    Font = Enum.Font.GothamMedium,
+                    Parent = GateCard
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = CopyBtn })
+                Create("UIStroke", { Color = self.Theme.Border, Thickness = 1, Parent = CopyBtn })
+
+                local validLookup = {}
+                for _, k in ipairs(KeyCfg.Keys or { "SPECTERHUB" }) do
+                    validLookup[tostring(k)] = true
+                end
+
+                CopyBtn.MouseButton1Click:Connect(function()
+                    local clipVal = KeyCfg.KeyUrl or (KeyCfg.Keys and KeyCfg.Keys[1]) or "SPECTERHUB"
+                    if setclipboard then
+                        setclipboard(tostring(clipVal))
+                        GateStatus.Text = "Copied to clipboard!"
+                        GateStatus.TextColor3 = self.Theme.Success
+                    else
+                        KeyInput.Text = tostring(clipVal)
+                    end
+                end)
+
+                VerifyBtn.MouseButton1Click:Connect(function()
+                    local entered = string.gsub(KeyInput.Text, "%s+", "")
+                    if validLookup[entered] then
+                        GateStatus.Text = "Access Granted! Launching..."
+                        GateStatus.TextColor3 = self.Theme.Success
+                        InputStroke.Color = self.Theme.Success
+                        task.wait(0.35)
+                        pcall(function() gateTween:Cancel() end)
+                        GateCard:Destroy()
+                        RevealMainWindow()
+                    else
+                        GateStatus.Text = "Invalid Key! Please try again."
+                        GateStatus.TextColor3 = self.Theme.Error
+                        InputStroke.Color = self.Theme.Error
+                        -- Shake Animation
+                        local origPos = GateCard.Position
+                        for _, offset in ipairs({ -8, 8, -5, 5, 0 }) do
+                            GateCard.Position = UDim2.new(origPos.X.Scale, origPos.X.Offset + offset, origPos.Y.Scale, origPos.Y.Offset)
+                            task.wait(0.035)
+                        end
+                    end
+                end)
+            else
+                pcall(function() gateTween:Cancel() end)
+                GateCard:Destroy()
+                RevealMainWindow()
+            end
+        end)
+    else
+        WatermarkFrame.Visible = wmEnabled
+    end
+
+    -- ========================================================
+    -- TAB & SECTION SYSTEM
+    -- ========================================================
     function Window:AddTab(tabOptions)
         tabOptions = type(tabOptions) == "string" and { Title = tabOptions } or (tabOptions or {})
         local TabTitle = tabOptions.Title or "Tab"
         local TabIcon = GetIcon(tabOptions.Icon)
 
         local TabBtn = Create("TextButton", {
-            Size = UDim2.new(1, 0, 0, 34),
+            Size = UDim2.new(1, 0, 0, 35),
             BackgroundColor3 = SpecterLib.Theme.Element,
             BackgroundTransparency = 1,
             Text = "",
             AutoButtonColor = false,
             Parent = TabHolder
         })
-        Create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = TabBtn })
+        Create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = TabBtn })
+
+        local TabGlow = Create("Frame", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundColor3 = SpecterLib.Theme.Accent,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Parent = TabBtn
+        })
+        Create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = TabGlow })
+        Create("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.78),
+                NumberSequenceKeypoint.new(1, 0.98)
+            }),
+            Parent = TabGlow
+        })
 
         local ActiveBar = Create("Frame", {
-            Size = UDim2.new(0, 3, 0, 16),
-            Position = UDim2.new(0, 0, 0.5, -8),
+            Size = UDim2.new(0, 3, 0, 18),
+            Position = UDim2.new(0, 0, 0.5, -9),
             BackgroundColor3 = SpecterLib.Theme.Accent,
             BorderSizePixel = 0,
             Visible = false,
@@ -582,7 +905,7 @@ function SpecterLib:CreateWindow(options)
             Size = UDim2.new(0.5, -5, 1, 0),
             BackgroundTransparency = 1,
             ScrollBarThickness = 2,
-            ScrollBarImageColor3 = SpecterLib.Theme.Border,
+            ScrollBarImageColor3 = SpecterLib.Theme.Accent,
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             Parent = Page
@@ -596,7 +919,7 @@ function SpecterLib:CreateWindow(options)
             Position = UDim2.new(0.5, 5, 0, 0),
             BackgroundTransparency = 1,
             ScrollBarThickness = 2,
-            ScrollBarImageColor3 = SpecterLib.Theme.Border,
+            ScrollBarImageColor3 = SpecterLib.Theme.Accent,
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             Parent = Page
@@ -611,12 +934,14 @@ function SpecterLib:CreateWindow(options)
                 t._Page.Visible = false
                 t._Bar.Visible = false
                 Tween(t._Btn, 0.15, { BackgroundTransparency = 1 })
+                Tween(t._Glow, 0.15, { BackgroundTransparency = 1 })
                 Tween(t._Label, 0.15, { TextColor3 = SpecterLib.Theme.TextMuted })
                 Tween(t._Icon, 0.15, { ImageColor3 = SpecterLib.Theme.TextMuted })
             end
             Page.Visible = true
             ActiveBar.Visible = true
             Tween(TabBtn, 0.15, { BackgroundTransparency = 0 })
+            Tween(TabGlow, 0.15, { BackgroundTransparency = 0 })
             Tween(Label, 0.15, { TextColor3 = SpecterLib.Theme.Text })
             Tween(IconImg, 0.15, { ImageColor3 = SpecterLib.Theme.Accent })
         end
@@ -627,6 +952,7 @@ function SpecterLib:CreateWindow(options)
             _Page = Page,
             _Bar = ActiveBar,
             _Btn = TabBtn,
+            _Glow = TabGlow,
             _Label = Label,
             _Icon = IconImg
         })
@@ -635,9 +961,6 @@ function SpecterLib:CreateWindow(options)
             Tab:Select()
         end
 
-        -- ==========================================
-        -- SECTION (GROUPBOX ซ้าย / ขวา)
-        -- ==========================================
         function Tab:AddSection(secOptions)
             secOptions = type(secOptions) == "string" and { Title = secOptions } or (secOptions or {})
             local SecTitle = secOptions.Title or "Section"
@@ -655,17 +978,26 @@ function SpecterLib:CreateWindow(options)
             Create("UIStroke", { Color = SpecterLib.Theme.Border, Thickness = 1, Parent = SecFrame })
 
             local Header = Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 30),
+                Size = UDim2.new(1, 0, 0, 31),
                 BackgroundTransparency = 1,
                 Parent = SecFrame
             })
 
+            local Dot = Create("Frame", {
+                Size = UDim2.fromOffset(6, 6),
+                Position = UDim2.new(0, 11, 0.5, -3),
+                BackgroundColor3 = SpecterLib.Theme.Accent,
+                BorderSizePixel = 0,
+                Parent = Header
+            })
+            Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = Dot })
+
             Create("TextLabel", {
-                Size = UDim2.new(1, -20, 1, 0),
-                Position = UDim2.new(0, 12, 0, 0),
+                Size = UDim2.new(1, -28, 1, 0),
+                Position = UDim2.new(0, 23, 0, 0),
                 BackgroundTransparency = 1,
                 Text = string.upper(SecTitle),
-                TextColor3 = SpecterLib.Theme.Accent,
+                TextColor3 = SpecterLib.Theme.Text,
                 TextSize = 11,
                 Font = Enum.Font.GothamBold,
                 TextXAlignment = Enum.TextXAlignment.Left,
@@ -683,7 +1015,7 @@ function SpecterLib:CreateWindow(options)
             local ItemContainer = Create("Frame", {
                 Name = "Items",
                 Size = UDim2.new(1, 0, 0, 0),
-                Position = UDim2.new(0, 0, 0, 32),
+                Position = UDim2.new(0, 0, 0, 33),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
                 Parent = SecFrame
@@ -693,9 +1025,7 @@ function SpecterLib:CreateWindow(options)
 
             local Section = {}
 
-            -- ------------------------------------------
             -- 1. PARAGRAPH
-            -- ------------------------------------------
             function Section:AddParagraph(pOptions)
                 pOptions = pOptions or {}
                 local PTitle = pOptions.Title or "Info"
@@ -716,7 +1046,7 @@ function SpecterLib:CreateWindow(options)
                     Size = UDim2.new(1, 0, 0, 16),
                     BackgroundTransparency = 1,
                     Text = PTitle,
-                    TextColor3 = SpecterLib.Theme.Text,
+                    TextColor3 = SpecterLib.Theme.Accent,
                     TextSize = 12,
                     Font = Enum.Font.GothamBold,
                     TextXAlignment = Enum.TextXAlignment.Left,
@@ -749,9 +1079,7 @@ function SpecterLib:CreateWindow(options)
                 return ParaObj
             end
 
-            -- ------------------------------------------
             -- 2. BUTTON
-            -- ------------------------------------------
             function Section:AddButton(bOptions)
                 bOptions = bOptions or {}
                 local BTitle = bOptions.Title or "Button"
@@ -796,9 +1124,7 @@ function SpecterLib:CreateWindow(options)
                 end)
             end
 
-            -- ------------------------------------------
             -- 3. TOGGLE
-            -- ------------------------------------------
             function Section:AddToggle(tOptions)
                 tOptions = tOptions or {}
                 local TTitle = tOptions.Title or "Toggle"
@@ -867,9 +1193,7 @@ function SpecterLib:CreateWindow(options)
                 return ToggleObj
             end
 
-            -- ------------------------------------------
             -- 4. SLIDER
-            -- ------------------------------------------
             function Section:AddSlider(sOptions)
                 sOptions = sOptions or {}
                 local STitle = sOptions.Title or "Slider"
@@ -971,8 +1295,7 @@ function SpecterLib:CreateWindow(options)
                 local sliding = false
                 local function UpdateFromInput(input)
                     local pct = math.clamp((input.Position.X - Bar.AbsolutePosition.X) / math.max(Bar.AbsoluteSize.X, 1), 0, 1)
-                    local rawVal = Min + (Max - Min) * pct
-                    SliderObj:Set(rawVal)
+                    SliderObj:Set(Min + (Max - Min) * pct)
                 end
 
                 Hitbox.InputBegan:Connect(function(input)
@@ -981,13 +1304,11 @@ function SpecterLib:CreateWindow(options)
                         UpdateFromInput(input)
                     end
                 end)
-
                 Track(UserInputService.InputChanged:Connect(function(input)
                     if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                         UpdateFromInput(input)
                     end
                 end))
-
                 Track(UserInputService.InputEnded:Connect(function(input)
                     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                         sliding = false
@@ -998,9 +1319,7 @@ function SpecterLib:CreateWindow(options)
                 return SliderObj
             end
 
-            -- ------------------------------------------
-            -- 5. DROPDOWN (รองรับ Single & Multi)
-            -- ------------------------------------------
+            -- 5. DROPDOWN
             function Section:AddDropdown(dOptions)
                 dOptions = dOptions or {}
                 local DTitle = dOptions.Title or "Dropdown"
@@ -1164,21 +1483,16 @@ function SpecterLib:CreateWindow(options)
                 end)
 
                 DropObj:Refresh(Values)
-                if Selected ~= nil then
-                    task.spawn(Callback, Selected)
-                end
-
+                if Selected ~= nil then task.spawn(Callback, Selected) end
                 return DropObj
             end
 
-            -- ------------------------------------------
-            -- 6. KEYBIND (รองรับคีย์บอร์ด + ปุ่มเมาส์ + Hold/Toggle)
-            -- ------------------------------------------
+            -- 6. KEYBIND
             function Section:AddKeybind(kOptions)
                 kOptions = kOptions or {}
                 local KTitle = kOptions.Title or "Keybind"
                 local Default = kOptions.Default or Enum.KeyCode.Unknown
-                local Mode = kOptions.Mode or "Toggle" -- "Toggle" หรือ "Hold"
+                local Mode = kOptions.Mode or "Toggle"
                 local Callback = kOptions.Callback or function() end
                 local ChangedCallback = kOptions.ChangedCallback or function() end
 
@@ -1252,9 +1566,7 @@ function SpecterLib:CreateWindow(options)
                     if Listening then return end
                     KeyBtn.Text = "..."
                     Tween(KeyStroke, 0.15, { Color = SpecterLib.Theme.Accent })
-                    task.defer(function()
-                        Listening = true
-                    end)
+                    task.defer(function() Listening = true end)
                 end)
 
                 local function MatchInput(input)
@@ -1307,6 +1619,207 @@ function SpecterLib:CreateWindow(options)
                 end))
 
                 return KeyObj
+            end
+
+            -- 7. INLINE HSV COLOR PICKER
+            function Section:AddColorPicker(cOptions)
+                cOptions = cOptions or {}
+                local CTitle = cOptions.Title or "Color"
+                local Default = cOptions.Default or Color3.fromRGB(0, 170, 255)
+                local Callback = cOptions.Callback or function() end
+
+                local h, s, v = Default:ToHSV()
+                local CurrentColor = Default
+
+                local Holder = Create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 0),
+                    AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundColor3 = SpecterLib.Theme.Element,
+                    BorderSizePixel = 0,
+                    ClipsDescendants = true,
+                    Parent = ItemContainer
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = Holder })
+                Create("UIListLayout", { Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = Holder })
+
+                local HeaderBtn = Create("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 32),
+                    BackgroundTransparency = 1,
+                    Text = "",
+                    LayoutOrder = 1,
+                    Parent = Holder
+                })
+
+                Create("TextLabel", {
+                    Size = UDim2.new(1, -56, 1, 0),
+                    Position = UDim2.new(0, 10, 0, 0),
+                    BackgroundTransparency = 1,
+                    Text = CTitle,
+                    TextColor3 = SpecterLib.Theme.Text,
+                    TextSize = 12,
+                    Font = Enum.Font.GothamMedium,
+                    TextXAlignment = Enum.TextXAlignment.Left,
+                    Parent = HeaderBtn
+                })
+
+                local Swatch = Create("Frame", {
+                    Size = UDim2.fromOffset(30, 16),
+                    Position = UDim2.new(1, -40, 0.5, -8),
+                    BackgroundColor3 = CurrentColor,
+                    BorderSizePixel = 0,
+                    Parent = HeaderBtn
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 4), Parent = Swatch })
+                Create("UIStroke", { Color = Color3.fromRGB(255, 255, 255), Thickness = 1, Transparency = 0.65, Parent = Swatch })
+
+                local PickerBody = Create("Frame", {
+                    Size = UDim2.new(1, 0, 0, 114),
+                    BackgroundColor3 = SpecterLib.Theme.Background,
+                    BorderSizePixel = 0,
+                    Visible = false,
+                    LayoutOrder = 2,
+                    Parent = Holder
+                })
+
+                -- Saturation / Value Box
+                local SVBox = Create("TextButton", {
+                    Size = UDim2.new(1, -44, 0, 96),
+                    Position = UDim2.new(0, 10, 0, 9),
+                    BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+                    Text = "",
+                    AutoButtonColor = false,
+                    Parent = PickerBody
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 5), Parent = SVBox })
+
+                local SatOverlay = Create("Frame", {
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                    BorderSizePixel = 0,
+                    Parent = SVBox
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 5), Parent = SatOverlay })
+                Create("UIGradient", {
+                    Transparency = NumberSequence.new(0, 1),
+                    Parent = SatOverlay
+                })
+
+                local ValOverlay = Create("Frame", {
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+                    BorderSizePixel = 0,
+                    Parent = SVBox
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 5), Parent = ValOverlay })
+                Create("UIGradient", {
+                    Rotation = 90,
+                    Transparency = NumberSequence.new(1, 0),
+                    Parent = ValOverlay
+                })
+
+                local SVCursor = Create("Frame", {
+                    Size = UDim2.fromOffset(10, 10),
+                    Position = UDim2.new(s, -5, 1 - v, -5),
+                    BackgroundTransparency = 1,
+                    Parent = SVBox
+                })
+                Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = SVCursor })
+                Create("UIStroke", { Color = Color3.fromRGB(255, 255, 255), Thickness = 1.6, Parent = SVCursor })
+
+                -- Hue Bar
+                local HueBar = Create("TextButton", {
+                    Size = UDim2.new(0, 16, 0, 96),
+                    Position = UDim2.new(1, -26, 0, 9),
+                    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                    Text = "",
+                    AutoButtonColor = false,
+                    Parent = PickerBody
+                })
+                Create("UICorner", { CornerRadius = UDim.new(0, 5), Parent = HueBar })
+                Create("UIGradient", {
+                    Rotation = 90,
+                    Color = ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+                        ColorSequenceKeypoint.new(0.167, Color3.fromRGB(255, 255, 0)),
+                        ColorSequenceKeypoint.new(0.333, Color3.fromRGB(0, 255, 0)),
+                        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 255, 255)),
+                        ColorSequenceKeypoint.new(0.667, Color3.fromRGB(0, 0, 255)),
+                        ColorSequenceKeypoint.new(0.833, Color3.fromRGB(255, 0, 255)),
+                        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0))
+                    }),
+                    Parent = HueBar
+                })
+
+                local HueCursor = Create("Frame", {
+                    Size = UDim2.new(1, 4, 0, 4),
+                    Position = UDim2.new(0, -2, h, -2),
+                    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+                    BorderSizePixel = 0,
+                    Parent = HueBar
+                })
+                Create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = HueCursor })
+
+                local ColorObj = { Value = CurrentColor }
+
+                local function ApplyHSV()
+                    CurrentColor = Color3.fromHSV(h, s, v)
+                    ColorObj.Value = CurrentColor
+                    Swatch.BackgroundColor3 = CurrentColor
+                    SVBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+                    SVCursor.Position = UDim2.new(s, -5, 1 - v, -5)
+                    HueCursor.Position = UDim2.new(0, -2, h, -2)
+                    task.spawn(Callback, CurrentColor)
+                end
+
+                function ColorObj:Set(col)
+                    h, s, v = col:ToHSV()
+                    ApplyHSV()
+                end
+
+                local dragSV, dragHue = false, false
+                local function UpdateSV(input)
+                    s = math.clamp((input.Position.X - SVBox.AbsolutePosition.X) / math.max(SVBox.AbsoluteSize.X, 1), 0, 1)
+                    v = 1 - math.clamp((input.Position.Y - SVBox.AbsolutePosition.Y) / math.max(SVBox.AbsoluteSize.Y, 1), 0, 1)
+                    ApplyHSV()
+                end
+                local function UpdateHue(input)
+                    h = math.clamp((input.Position.Y - HueBar.AbsolutePosition.Y) / math.max(HueBar.AbsoluteSize.Y, 1), 0, 0.999)
+                    ApplyHSV()
+                end
+
+                SVBox.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        dragSV = true
+                        UpdateSV(input)
+                    end
+                end)
+                HueBar.InputBegan:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        dragHue = true
+                        UpdateHue(input)
+                    end
+                end)
+                Track(UserInputService.InputChanged:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                        if dragSV then UpdateSV(input) end
+                        if dragHue then UpdateHue(input) end
+                    end
+                end))
+                Track(UserInputService.InputEnded:Connect(function(input)
+                    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                        dragSV = false
+                        dragHue = false
+                    end
+                end))
+
+                local opened = false
+                HeaderBtn.MouseButton1Click:Connect(function()
+                    opened = not opened
+                    PickerBody.Visible = opened
+                end)
+
+                task.spawn(Callback, CurrentColor)
+                return ColorObj
             end
 
             return Section

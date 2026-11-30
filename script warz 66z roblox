@@ -1,5 +1,5 @@
 --// ============================================================
---// SPECTER HUB v2.5 | WARZ 66Z EDITION (COMPLETE STANDALONE)
+--// SPECTER HUB v2.9 | WARZ 66Z EDITION (AVATAR & STREAMER EYE)
 --// ============================================================
 
 local Services = {
@@ -26,11 +26,18 @@ local okInfo, gameInfo = pcall(function()
 end)
 local GameName = (okInfo and gameInfo and gameInfo.Name) or "WarZ 66Z"
 
--- ล้างสคริปต์เก่าถ้าเคยรันค้างไว้
-if GuiParent:FindFirstChild("SpecterHub_V25") then
-    GuiParent.SpecterHub_V25:Destroy()
+local LOGO_ASSET = "rbxthumb://type=Asset&id=134948262267804&w=420&h=420"
+local AVATAR_ASSET = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(Player.UserId) .. "&w=150&h=150"
+
+-- ล้างสคริปต์เก่าทั้งหมดก่อนรันใหม่
+for _, name in ipairs({"SpecterHub_V25", "SpecterHub_V26", "SpecterHub_V27", "SpecterHub_V28", "SpecterHub_V29", "SpecterHub_FastUI"}) do
+    if GuiParent:FindFirstChild(name) then
+        GuiParent[name]:Destroy()
+    end
 end
-pcall(function() Services.RunService:UnbindFromRenderStep("SpecterAimbot_V25") end)
+for _, bindName in ipairs({"SpecterAimbot_V25", "SpecterAimbot_V26", "SpecterAimbot_V27", "SpecterAimbot_V28", "SpecterAimbot_V29"}) do
+    pcall(function() Services.RunService:UnbindFromRenderStep(bindName) end)
+end
 
 --// ============================================================
 --// 1. CONFIGURATION & RUNTIME STATE
@@ -38,15 +45,16 @@ pcall(function() Services.RunService:UnbindFromRenderStep("SpecterAimbot_V25") e
 local Config = {
     ToggleKey = Enum.KeyCode.K,
     AntiAFK = true,
+    HideUsername = false, -- กดรูปดวงตาตรงชื่อเพื่อสลับ Anonymous Mode
 
     -- Combat
     AimEnabled = false,
     StickyLock = true,
     WallCheck = false,
-    IgnoreFriends = true,
+    IgnoreFriends = false,
     AimPart = "Head",
-    AimSmoothness = 1, -- 1 = Hard Lock 100%
-    Prediction = 0,    -- 0 - 25
+    AimSmoothness = 1,
+    Prediction = 0,
     ShowFOV = false,
     AimFOV = 150,
 
@@ -54,13 +62,19 @@ local Config = {
     PlayerESP = true,
     ShowNames = true,
     ShowHealth = true,
-    ShowDistance = true,
     MaxESPDistance = 1500,
     BossESP = false,
 
-    -- World
+    -- World & Glass Appearance
     Fullbright = false,
-    CustomCamFOV = 70
+    CustomCamFOV = 70,
+    TransparentCards = true,
+    CardTransparency = 0.78,
+    UITransparency = 0.12,
+    BgImageEnabled = true,
+    BgImageId = "134948262267804",
+    BgImageAlpha = 42,
+    BgCropMode = false
 }
 
 local State = {
@@ -99,35 +113,70 @@ local function IsFriend(targetPlayer)
 end
 
 --// ============================================================
---// 2. THEME ENGINE (FLUENT PALETTES)
+--// 2. THEME ENGINE (BLACK / WHITE / GLASS / COLORS)
 --// ============================================================
 local Themes = {
-    ["Arctic Frost"] = { Bg = Color3.fromRGB(15, 19, 27), Surface = Color3.fromRGB(22, 28, 40), Item = Color3.fromRGB(30, 38, 54), Accent = Color3.fromRGB(56, 189, 248), Text = Color3.fromRGB(240, 246, 255), Sub = Color3.fromRGB(148, 163, 184) },
-    ["Cyanic"]       = { Bg = Color3.fromRGB(11, 15, 22), Surface = Color3.fromRGB(17, 24, 34), Item = Color3.fromRGB(24, 34, 48), Accent = Color3.fromRGB(0, 225, 255),   Text = Color3.fromRGB(235, 250, 255), Sub = Color3.fromRGB(130, 165, 185) },
-    ["Blood Red"]    = { Bg = Color3.fromRGB(20, 12, 14), Surface = Color3.fromRGB(30, 18, 22), Item = Color3.fromRGB(44, 24, 30), Accent = Color3.fromRGB(239, 68, 68),   Text = Color3.fromRGB(255, 240, 242), Sub = Color3.fromRGB(185, 135, 142) },
-    ["Amber Glow"]   = { Bg = Color3.fromRGB(22, 17, 11), Surface = Color3.fromRGB(34, 26, 16), Item = Color3.fromRGB(48, 36, 22), Accent = Color3.fromRGB(245, 158, 11),  Text = Color3.fromRGB(255, 248, 235), Sub = Color3.fromRGB(190, 165, 130) },
-    ["Royal Blue"]   = { Bg = Color3.fromRGB(12, 16, 30), Surface = Color3.fromRGB(18, 25, 46), Item = Color3.fromRGB(26, 36, 66), Accent = Color3.fromRGB(59, 130, 246),  Text = Color3.fromRGB(238, 244, 255), Sub = Color3.fromRGB(140, 158, 198) },
-    ["Deep Ocean"]   = { Bg = Color3.fromRGB(10, 20, 26), Surface = Color3.fromRGB(15, 30, 38), Item = Color3.fromRGB(22, 42, 54), Accent = Color3.fromRGB(20, 184, 166),  Text = Color3.fromRGB(235, 252, 250), Sub = Color3.fromRGB(130, 175, 172) },
-    ["Deep Violet"]  = { Bg = Color3.fromRGB(18, 13, 28), Surface = Color3.fromRGB(27, 20, 42), Item = Color3.fromRGB(38, 28, 58), Accent = Color3.fromRGB(168, 85, 247),  Text = Color3.fromRGB(248, 240, 255), Sub = Color3.fromRGB(168, 145, 195) },
-    ["Pearl White"]  = { Bg = Color3.fromRGB(28, 30, 36), Surface = Color3.fromRGB(38, 41, 48), Item = Color3.fromRGB(50, 54, 64), Accent = Color3.fromRGB(226, 232, 240), Text = Color3.fromRGB(255, 255, 255), Sub = Color3.fromRGB(180, 186, 198) },
-    ["Midnight Blue"]= { Bg = Color3.fromRGB(10, 12, 22), Surface = Color3.fromRGB(16, 20, 35), Item = Color3.fromRGB(24, 30, 52), Accent = Color3.fromRGB(99, 102, 241),  Text = Color3.fromRGB(240, 242, 255), Sub = Color3.fromRGB(142, 148, 185) },
-    ["Cotton Candy"] = { Bg = Color3.fromRGB(24, 16, 26), Surface = Color3.fromRGB(36, 24, 38), Item = Color3.fromRGB(50, 34, 54), Accent = Color3.fromRGB(244, 114, 182), Text = Color3.fromRGB(255, 242, 250), Sub = Color3.fromRGB(195, 155, 180) }
+    ["Obsidian Black"]    = { Bg = Color3.fromRGB(8, 8, 10),     Surface = Color3.fromRGB(15, 15, 19),   Item = Color3.fromRGB(22, 22, 28),   Accent = Color3.fromRGB(255, 255, 255), Text = Color3.fromRGB(248, 248, 252), Sub = Color3.fromRGB(175, 178, 190), BaseTrans = 0.10 },
+    ["Pure White"]        = { Bg = Color3.fromRGB(245, 247, 250),Surface = Color3.fromRGB(232, 236, 242),Item = Color3.fromRGB(218, 224, 232),Accent = Color3.fromRGB(15, 23, 42),    Text = Color3.fromRGB(15, 23, 42),    Sub = Color3.fromRGB(65, 75, 92),    BaseTrans = 0.10 },
+    ["Transparent Glass"] = { Bg = Color3.fromRGB(10, 13, 20),   Surface = Color3.fromRGB(16, 20, 30),   Item = Color3.fromRGB(24, 30, 44),   Accent = Color3.fromRGB(56, 189, 248),  Text = Color3.fromRGB(248, 252, 255), Sub = Color3.fromRGB(190, 205, 225), BaseTrans = 0.45 },
+    ["Transparent White"] = { Bg = Color3.fromRGB(242, 245, 250),Surface = Color3.fromRGB(230, 235, 242),Item = Color3.fromRGB(215, 222, 232),Accent = Color3.fromRGB(0, 122, 255),   Text = Color3.fromRGB(15, 20, 30),    Sub = Color3.fromRGB(55, 68, 86),    BaseTrans = 0.42 },
+    ["Arctic Frost"]      = { Bg = Color3.fromRGB(15, 19, 27),   Surface = Color3.fromRGB(22, 28, 40),   Item = Color3.fromRGB(30, 38, 54),   Accent = Color3.fromRGB(56, 189, 248),  Text = Color3.fromRGB(240, 246, 255), Sub = Color3.fromRGB(165, 180, 200), BaseTrans = 0.12 },
+    ["Cyanic"]            = { Bg = Color3.fromRGB(11, 15, 22),   Surface = Color3.fromRGB(17, 24, 34),   Item = Color3.fromRGB(24, 34, 48),   Accent = Color3.fromRGB(0, 225, 255),   Text = Color3.fromRGB(235, 250, 255), Sub = Color3.fromRGB(150, 185, 205), BaseTrans = 0.12 },
+    ["Blood Red"]         = { Bg = Color3.fromRGB(20, 12, 14),   Surface = Color3.fromRGB(30, 18, 22),   Item = Color3.fromRGB(44, 24, 30),   Accent = Color3.fromRGB(239, 68, 68),   Text = Color3.fromRGB(255, 240, 242), Sub = Color3.fromRGB(205, 155, 162), BaseTrans = 0.12 },
+    ["Amber Glow"]        = { Bg = Color3.fromRGB(22, 17, 11),   Surface = Color3.fromRGB(34, 26, 16),   Item = Color3.fromRGB(48, 36, 22),   Accent = Color3.fromRGB(245, 158, 11),  Text = Color3.fromRGB(255, 248, 235), Sub = Color3.fromRGB(210, 185, 150), BaseTrans = 0.12 },
+    ["Deep Violet"]       = { Bg = Color3.fromRGB(18, 13, 28),   Surface = Color3.fromRGB(27, 20, 42),   Item = Color3.fromRGB(38, 28, 58),   Accent = Color3.fromRGB(168, 85, 247),  Text = Color3.fromRGB(248, 240, 255), Sub = Color3.fromRGB(185, 165, 212), BaseTrans = 0.12 },
+    ["Midnight Blue"]     = { Bg = Color3.fromRGB(10, 12, 22),   Surface = Color3.fromRGB(16, 20, 35),   Item = Color3.fromRGB(24, 30, 52),   Accent = Color3.fromRGB(99, 102, 241),  Text = Color3.fromRGB(240, 242, 255), Sub = Color3.fromRGB(160, 168, 205), BaseTrans = 0.12 }
 }
-local ThemeNames = { "Arctic Frost", "Cyanic", "Blood Red", "Amber Glow", "Royal Blue", "Deep Ocean", "Deep Violet", "Pearl White", "Midnight Blue", "Cotton Candy" }
-local ActiveTheme = Themes["Arctic Frost"]
+
+local ThemeNames = {
+    "Obsidian Black",
+    "Pure White",
+    "Transparent Glass",
+    "Transparent White",
+    "Arctic Frost",
+    "Cyanic",
+    "Blood Red",
+    "Amber Glow",
+    "Deep Violet",
+    "Midnight Blue"
+}
+
+local ActiveTheme = Themes["Obsidian Black"]
 local ThemeListeners = {}
+
+local function GetWindowAlpha()
+    return math.clamp(math.max(ActiveTheme.BaseTrans or 0, Config.UITransparency), 0, 0.88)
+end
+
+local function GetContainerAlpha()
+    if Config.TransparentCards then
+        return math.clamp(math.max(0.58, GetWindowAlpha() + 0.35), 0, 0.95)
+    end
+    return math.clamp(GetWindowAlpha() + 0.08, 0, 0.88)
+end
+
+local function GetCardAlpha()
+    if Config.TransparentCards then
+        return math.clamp(Config.CardTransparency, 0, 1)
+    end
+    return math.clamp(GetWindowAlpha() + 0.05, 0, 0.85)
+end
 
 local function BindTheme(fn)
     table.insert(ThemeListeners, fn)
     fn(ActiveTheme)
 end
 
+local function RefreshAllThemes()
+    for _, fn in ipairs(ThemeListeners) do
+        pcall(fn, ActiveTheme)
+    end
+end
+
 local function SetTheme(name)
     if Themes[name] then
         ActiveTheme = Themes[name]
-        for _, fn in ipairs(ThemeListeners) do
-            pcall(fn, ActiveTheme)
-        end
+        RefreshAllThemes()
     end
 end
 
@@ -136,7 +185,7 @@ end
 --// ============================================================
 local UI = {}
 UI.ScreenGui = Instance.new("ScreenGui")
-UI.ScreenGui.Name = "SpecterHub_V25"
+UI.ScreenGui.Name = "SpecterHub_V29"
 UI.ScreenGui.ResetOnSpawn = false
 UI.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 UI.ScreenGui.Parent = GuiParent
@@ -148,12 +197,21 @@ local function Corner(parent, r)
     return c
 end
 
-local function Stroke(parent, thick)
+local function Stroke(parent, thick, isCard)
     local s = Instance.new("UIStroke")
     s.Thickness = thick or 1.2
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     s.Parent = parent
-    BindTheme(function(t) s.Color = t.Accent end)
+    BindTheme(function(t)
+        s.Color = t.Accent
+        if isCard then
+            if Config.TransparentCards then
+                s.Transparency = (Config.CardTransparency >= 0.96) and 1 or 0.78
+            else
+                s.Transparency = 0.85
+            end
+        end
+    end)
     return s
 end
 
@@ -173,9 +231,10 @@ local function Notify(title, content, duration)
     local toast = Instance.new("Frame")
     toast.Size = UDim2.new(1, 0, 0, 54)
     toast.BackgroundColor3 = ActiveTheme.Surface
+    toast.BackgroundTransparency = 0.12
     toast.Parent = UI.ToastHolder
     Corner(toast, 8)
-    Stroke(toast, 1.2)
+    Stroke(toast, 1.2, false)
 
     local tLbl = Instance.new("TextLabel")
     tLbl.Size = UDim2.new(1, -16, 0, 18)
@@ -205,52 +264,82 @@ local function Notify(title, content, duration)
     end)
 end
 
--- Mini Floating Toggle Pill (สะดวกทั้ง PC และมือถือ)
-UI.FloatBtn = Instance.new("TextButton")
-UI.FloatBtn.Size = UDim2.fromOffset(108, 30)
+-- Top-Left Logo-Only Toggle Button
+UI.FloatBtn = Instance.new("ImageButton")
+UI.FloatBtn.Size = UDim2.fromOffset(44, 44)
 UI.FloatBtn.Position = UDim2.new(0, 14, 0, 14)
-UI.FloatBtn.Font = Enum.Font.GothamBold
-UI.FloatBtn.TextSize = 12
-UI.FloatBtn.Text = "Specter [K]"
+UI.FloatBtn.AutoButtonColor = true
+UI.FloatBtn.Image = ""
 UI.FloatBtn.Parent = UI.ScreenGui
-Corner(UI.FloatBtn, 8)
-Stroke(UI.FloatBtn, 1.2)
+Corner(UI.FloatBtn, 11)
+Stroke(UI.FloatBtn, 1.5, false)
 BindTheme(function(t)
     UI.FloatBtn.BackgroundColor3 = t.Surface
-    UI.FloatBtn.TextColor3 = t.Accent
+    UI.FloatBtn.BackgroundTransparency = 0.15
 end)
+
+local FloatLogo = Instance.new("ImageLabel")
+FloatLogo.Size = UDim2.fromOffset(30, 30)
+FloatLogo.AnchorPoint = Vector2.new(0.5, 0.5)
+FloatLogo.Position = UDim2.fromScale(0.5, 0.5)
+FloatLogo.BackgroundTransparency = 1
+FloatLogo.ScaleType = Enum.ScaleType.Fit
+FloatLogo.Image = LOGO_ASSET
+FloatLogo.Parent = UI.FloatBtn
 
 -- Main Window
 UI.Main = Instance.new("Frame")
-UI.Main.Size = isMobile and UDim2.fromOffset(480, 350) or UDim2.fromOffset(590, 445)
+UI.Main.Size = isMobile and UDim2.fromOffset(495, 355) or UDim2.fromOffset(610, 455)
 UI.Main.Position = UDim2.fromScale(0.5, 0.5)
 UI.Main.AnchorPoint = Vector2.new(0.5, 0.5)
+UI.Main.ClipsDescendants = true
 UI.Main.Parent = UI.ScreenGui
 Corner(UI.Main, 12)
-Stroke(UI.Main, 1.5)
-BindTheme(function(t) UI.Main.BackgroundColor3 = t.Bg end)
+Stroke(UI.Main, 1.5, false)
+BindTheme(function(t)
+    UI.Main.BackgroundColor3 = t.Bg
+    UI.Main.BackgroundTransparency = GetWindowAlpha()
+end)
+
+-- Custom Background Wallpaper inside UI.Main
+UI.BgImage = Instance.new("ImageLabel")
+UI.BgImage.Size = UDim2.fromScale(1, 1)
+UI.BgImage.Position = UDim2.fromScale(0, 0)
+UI.BgImage.BackgroundTransparency = 1
+UI.BgImage.ZIndex = 1
+UI.BgImage.ScaleType = Enum.ScaleType.Fit
+UI.BgImage.Image = LOGO_ASSET
+UI.BgImage.ImageTransparency = Config.BgImageAlpha / 100
+UI.BgImage.Visible = Config.BgImageEnabled
+UI.BgImage.Parent = UI.Main
 
 UI.TopBar = Instance.new("Frame")
 UI.TopBar.Size = UDim2.new(1, 0, 0, 44)
+UI.TopBar.ZIndex = 2
 UI.TopBar.Parent = UI.Main
 Corner(UI.TopBar, 12)
-BindTheme(function(t) UI.TopBar.BackgroundColor3 = t.Surface end)
+BindTheme(function(t)
+    UI.TopBar.BackgroundColor3 = t.Surface
+    UI.TopBar.BackgroundTransparency = GetContainerAlpha()
+end)
 
 local Logo = Instance.new("ImageLabel")
 Logo.Size = UDim2.fromOffset(26, 26)
 Logo.Position = UDim2.fromOffset(12, 9)
 Logo.BackgroundTransparency = 1
-Logo.Image = "rbxthumb://type=Asset&id=134948262267804&w=420&h=420"
+Logo.ZIndex = 3
+Logo.Image = LOGO_ASSET
 Logo.Parent = UI.TopBar
 
 local WinTitle = Instance.new("TextLabel")
 WinTitle.Size = UDim2.new(1, -170, 1, 0)
 WinTitle.Position = UDim2.fromOffset(46, 0)
 WinTitle.BackgroundTransparency = 1
+WinTitle.ZIndex = 3
 WinTitle.Font = Enum.Font.GothamBold
 WinTitle.TextSize = 14
 WinTitle.TextXAlignment = Enum.TextXAlignment.Left
-WinTitle.Text = "Specter Hub v2.5  |  " .. GameName
+WinTitle.Text = "SPECTER HUB  |  " .. string.upper(GameName)
 WinTitle.TextTruncate = Enum.TextTruncate.AtEnd
 WinTitle.Parent = UI.TopBar
 BindTheme(function(t) WinTitle.TextColor3 = t.Text end)
@@ -258,9 +347,10 @@ BindTheme(function(t) WinTitle.TextColor3 = t.Text end)
 local PlatformTag = Instance.new("TextLabel")
 PlatformTag.Size = UDim2.fromOffset(54, 22)
 PlatformTag.Position = UDim2.new(1, -104, 0.5, -11)
+PlatformTag.ZIndex = 3
 PlatformTag.Font = Enum.Font.GothamBold
 PlatformTag.TextSize = 11
-PlatformTag.Text = isMobile and "Mobile" or "PC"
+PlatformTag.Text = isMobile and "MOBILE" or "PC"
 PlatformTag.Parent = UI.TopBar
 Corner(PlatformTag, 6)
 BindTheme(function(t)
@@ -271,6 +361,7 @@ end)
 UI.MinBtn = Instance.new("TextButton")
 UI.MinBtn.Size = UDim2.fromOffset(28, 24)
 UI.MinBtn.Position = UDim2.new(1, -40, 0.5, -12)
+UI.MinBtn.ZIndex = 3
 UI.MinBtn.Font = Enum.Font.GothamBold
 UI.MinBtn.TextSize = 14
 UI.MinBtn.Text = "—"
@@ -278,6 +369,7 @@ UI.MinBtn.Parent = UI.TopBar
 Corner(UI.MinBtn, 6)
 BindTheme(function(t)
     UI.MinBtn.BackgroundColor3 = t.Item
+    UI.MinBtn.BackgroundTransparency = GetCardAlpha()
     UI.MinBtn.TextColor3 = t.Text
 end)
 
@@ -304,35 +396,84 @@ do
     end))
 end
 
-local SideWidth = isMobile and 122 or 146
+local SideWidth = isMobile and 142 or 172
 UI.Sidebar = Instance.new("Frame")
 UI.Sidebar.Size = UDim2.new(0, SideWidth, 1, -56)
 UI.Sidebar.Position = UDim2.fromOffset(10, 50)
+UI.Sidebar.ZIndex = 2
 UI.Sidebar.Parent = UI.Main
 Corner(UI.Sidebar, 10)
-BindTheme(function(t) UI.Sidebar.BackgroundColor3 = t.Surface end)
+BindTheme(function(t)
+    UI.Sidebar.BackgroundColor3 = t.Surface
+    UI.Sidebar.BackgroundTransparency = GetContainerAlpha()
+end)
 
 UI.TabList = Instance.new("Frame")
-UI.TabList.Size = UDim2.new(1, -12, 1, -64)
+UI.TabList.Size = UDim2.new(1, -12, 1, -66)
 UI.TabList.Position = UDim2.fromOffset(6, 8)
 UI.TabList.BackgroundTransparency = 1
+UI.TabList.ZIndex = 3
 UI.TabList.Parent = UI.Sidebar
 
 local TabLayout = Instance.new("UIListLayout")
 TabLayout.Padding = UDim.new(0, 6)
 TabLayout.Parent = UI.TabList
 
+--// ============================================================
+--// USER PROFILE CARD (CHARACTER AVATAR + ANONYMOUS EYE TOGGLE)
+--// ============================================================
 local UserCard = Instance.new("Frame")
-UserCard.Size = UDim2.new(1, -12, 0, 46)
-UserCard.Position = UDim2.new(0, 6, 1, -52)
+UserCard.Size = UDim2.new(1, -12, 0, 48)
+UserCard.Position = UDim2.new(0, 6, 1, -54)
+UserCard.ZIndex = 3
 UserCard.Parent = UI.Sidebar
 Corner(UserCard, 8)
-BindTheme(function(t) UserCard.BackgroundColor3 = t.Item end)
+Stroke(UserCard, 1, true)
+BindTheme(function(t)
+    UserCard.BackgroundColor3 = t.Item
+    UserCard.BackgroundTransparency = GetCardAlpha()
+end)
 
+-- รูปตัวละครผู้เล่น (Character Avatar Headshot)
+local AvatarBox = Instance.new("Frame")
+AvatarBox.Size = UDim2.fromOffset(32, 32)
+AvatarBox.Position = UDim2.new(0, 6, 0.5, -16)
+AvatarBox.ZIndex = 4
+AvatarBox.Parent = UserCard
+Corner(AvatarBox, 16)
+BindTheme(function(t)
+    AvatarBox.BackgroundColor3 = t.Surface
+end)
+
+local AvatarStroke = Instance.new("UIStroke")
+AvatarStroke.Thickness = 1.2
+AvatarStroke.Parent = AvatarBox
+BindTheme(function(t) AvatarStroke.Color = t.Accent end)
+
+local AvatarImg = Instance.new("ImageLabel")
+AvatarImg.Size = UDim2.fromScale(1, 1)
+AvatarImg.BackgroundTransparency = 1
+AvatarImg.ZIndex = 5
+AvatarImg.ScaleType = Enum.ScaleType.Crop
+AvatarImg.Image = AVATAR_ASSET
+AvatarImg.Parent = AvatarBox
+Corner(AvatarImg, 16)
+
+task.spawn(function()
+    local ok, thumb, ready = pcall(function()
+        return Services.Players:GetUserThumbnailAsync(Player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+    end)
+    if ok and ready and thumb and AvatarImg and AvatarImg.Parent then
+        AvatarImg.Image = thumb
+    end
+end)
+
+-- ชื่อ DisplayName และ @Username
 local UserDisp = Instance.new("TextLabel")
-UserDisp.Size = UDim2.new(1, -12, 0, 18)
-UserDisp.Position = UDim2.fromOffset(8, 5)
+UserDisp.Size = UDim2.new(1, -70, 0, 17)
+UserDisp.Position = UDim2.fromOffset(43, 6)
 UserDisp.BackgroundTransparency = 1
+UserDisp.ZIndex = 4
 UserDisp.Font = Enum.Font.GothamBold
 UserDisp.TextSize = 12
 UserDisp.TextXAlignment = Enum.TextXAlignment.Left
@@ -342,33 +483,110 @@ UserDisp.Parent = UserCard
 BindTheme(function(t) UserDisp.TextColor3 = t.Text end)
 
 local UserSub = Instance.new("TextLabel")
-UserSub.Size = UDim2.new(1, -12, 0, 16)
-UserSub.Position = UDim2.fromOffset(8, 23)
+UserSub.Size = UDim2.new(1, -70, 0, 15)
+UserSub.Position = UDim2.fromOffset(43, 24)
 UserSub.BackgroundTransparency = 1
+UserSub.ZIndex = 4
 UserSub.Font = Enum.Font.Gotham
-UserSub.TextSize = 11
+UserSub.TextSize = 10
 UserSub.TextXAlignment = Enum.TextXAlignment.Left
 UserSub.TextTruncate = Enum.TextTruncate.AtEnd
 UserSub.Text = "@" .. Player.Name
 UserSub.Parent = UserCard
 BindTheme(function(t) UserSub.TextColor3 = t.Sub end)
 
+-- ปุ่มดวงตาเปิด/ปิดซ่อนชื่อ (วาดทรงดวงตาด้วย Roblox UI ล้วน ไม่พึ่ง Font/Emoji)
+local EyeBtn = Instance.new("TextButton")
+EyeBtn.Size = UDim2.fromOffset(24, 24)
+EyeBtn.Position = UDim2.new(1, -28, 0.5, -12)
+EyeBtn.AutoButtonColor = false
+EyeBtn.ZIndex = 5
+EyeBtn.Text = ""
+EyeBtn.Parent = UserCard
+Corner(EyeBtn, 6)
+BindTheme(function(t)
+    EyeBtn.BackgroundColor3 = t.Surface
+    EyeBtn.BackgroundTransparency = 0.35
+end)
+
+local EyeOutline = Instance.new("Frame")
+EyeOutline.Size = UDim2.fromOffset(16, 10)
+EyeOutline.AnchorPoint = Vector2.new(0.5, 0.5)
+EyeOutline.Position = UDim2.fromScale(0.5, 0.5)
+EyeOutline.BackgroundTransparency = 1
+EyeOutline.ZIndex = 6
+EyeOutline.Parent = EyeBtn
+Corner(EyeOutline, 6)
+
+local EyeRing = Instance.new("UIStroke")
+EyeRing.Thickness = 1.4
+EyeRing.Parent = EyeOutline
+
+local EyePupil = Instance.new("Frame")
+EyePupil.Size = UDim2.fromOffset(5, 5)
+EyePupil.AnchorPoint = Vector2.new(0.5, 0.5)
+EyePupil.Position = UDim2.fromScale(0.5, 0.5)
+EyePupil.BorderSizePixel = 0
+EyePupil.ZIndex = 7
+EyePupil.Parent = EyeOutline
+Corner(EyePupil, 3)
+
+local EyeSlash = Instance.new("Frame")
+EyeSlash.Size = UDim2.fromOffset(18, 2)
+EyeSlash.AnchorPoint = Vector2.new(0.5, 0.5)
+EyeSlash.Position = UDim2.fromScale(0.5, 0.5)
+EyeSlash.Rotation = -35
+EyeSlash.BorderSizePixel = 0
+EyeSlash.ZIndex = 8
+EyeSlash.Visible = Config.HideUsername
+EyeSlash.Parent = EyeBtn
+Corner(EyeSlash, 1)
+
+local function RefreshUsernamePrivacy()
+    if Config.HideUsername then
+        UserDisp.Text = "Anonymous"
+        UserSub.Text = "@********"
+        EyeSlash.Visible = true
+    else
+        UserDisp.Text = Player.DisplayName
+        UserSub.Text = "@" .. Player.Name
+        EyeSlash.Visible = false
+    end
+    local iconColor = Config.HideUsername and ActiveTheme.Sub or ActiveTheme.Accent
+    EyeRing.Color = iconColor
+    EyePupil.BackgroundColor3 = iconColor
+    EyeSlash.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+end
+
+BindTheme(RefreshUsernamePrivacy)
+
+EyeBtn.MouseButton1Click:Connect(function()
+    Config.HideUsername = not Config.HideUsername
+    RefreshUsernamePrivacy()
+end)
+
 UI.ContentArea = Instance.new("Frame")
 UI.ContentArea.Size = UDim2.new(1, -(SideWidth + 26), 1, -56)
 UI.ContentArea.Position = UDim2.fromOffset(SideWidth + 16, 50)
+UI.ContentArea.ZIndex = 2
 UI.ContentArea.Parent = UI.Main
 Corner(UI.ContentArea, 10)
-BindTheme(function(t) UI.ContentArea.BackgroundColor3 = t.Surface end)
+BindTheme(function(t)
+    UI.ContentArea.BackgroundColor3 = t.Surface
+    UI.ContentArea.BackgroundTransparency = GetContainerAlpha()
+end)
 
 UI.AllTabs = {}
 UI.ActiveTab = nil
 
 local function CreateTab(title)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 34)
+    btn.Size = UDim2.new(1, 0, 0, 35)
+    btn.ZIndex = 4
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 13
-    btn.Text = title
+    btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.Text = "   " .. title
     btn.AutoButtonColor = false
     btn.Parent = UI.TabList
     Corner(btn, 7)
@@ -378,6 +596,7 @@ local function CreateTab(title)
     page.Position = UDim2.fromOffset(6, 6)
     page.BackgroundTransparency = 1
     page.BorderSizePixel = 0
+    page.ZIndex = 3
     page.ScrollBarThickness = 4
     page.AutomaticCanvasSize = Enum.AutomaticSize.Y
     page.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -396,6 +615,7 @@ local function CreateTab(title)
             local isCur = (item == tabObj)
             item.Page.Visible = isCur
             item.Btn.BackgroundColor3 = isCur and ActiveTheme.Accent or ActiveTheme.Item
+            item.Btn.BackgroundTransparency = isCur and 0.08 or GetCardAlpha()
             item.Btn.TextColor3 = isCur and ActiveTheme.Bg or ActiveTheme.Text
         end
     end
@@ -403,6 +623,7 @@ local function CreateTab(title)
     BindTheme(function(t)
         local isCur = (UI.ActiveTab == tabObj)
         btn.BackgroundColor3 = isCur and t.Accent or t.Item
+        btn.BackgroundTransparency = isCur and 0.08 or GetCardAlpha()
         btn.TextColor3 = isCur and t.Bg or t.Text
         page.ScrollBarImageColor3 = t.Accent
     end)
@@ -417,8 +638,9 @@ local function CreateTab(title)
         local sec = Instance.new("TextLabel")
         sec.Size = UDim2.new(1, -6, 0, 22)
         sec.BackgroundTransparency = 1
+        sec.ZIndex = 4
         sec.Font = Enum.Font.GothamBold
-        sec.TextSize = 12
+        sec.TextSize = 11
         sec.TextXAlignment = Enum.TextXAlignment.Left
         sec.Text = "  " .. string.upper(text)
         sec.Parent = page
@@ -429,9 +651,14 @@ local function CreateTab(title)
         local box = Instance.new("Frame")
         box.Size = UDim2.new(1, -6, 0, 0)
         box.AutomaticSize = Enum.AutomaticSize.Y
+        box.ZIndex = 4
         box.Parent = page
         Corner(box, 8)
-        BindTheme(function(t) box.BackgroundColor3 = t.Item end)
+        Stroke(box, 1, true)
+        BindTheme(function(t)
+            box.BackgroundColor3 = t.Item
+            box.BackgroundTransparency = GetCardAlpha()
+        end)
 
         local pad = Instance.new("UIPadding")
         pad.PaddingTop = UDim.new(0, 8); pad.PaddingBottom = UDim.new(0, 8)
@@ -445,6 +672,7 @@ local function CreateTab(title)
         local tLbl = Instance.new("TextLabel")
         tLbl.Size = UDim2.new(1, 0, 0, 18)
         tLbl.BackgroundTransparency = 1
+        tLbl.ZIndex = 5
         tLbl.Font = Enum.Font.GothamBold
         tLbl.TextSize = 13
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -456,6 +684,7 @@ local function CreateTab(title)
         dLbl.Size = UDim2.new(1, 0, 0, 0)
         dLbl.AutomaticSize = Enum.AutomaticSize.Y
         dLbl.BackgroundTransparency = 1
+        dLbl.ZIndex = 5
         dLbl.Font = Enum.Font.Gotham
         dLbl.TextSize = 12
         dLbl.TextWrapped = true
@@ -472,15 +701,21 @@ local function CreateTab(title)
         local btnRow = Instance.new("TextButton")
         btnRow.Size = UDim2.new(1, -6, 0, hasDesc and 48 or 36)
         btnRow.AutoButtonColor = false
+        btnRow.ZIndex = 4
         btnRow.Text = ""
         btnRow.Parent = page
         Corner(btnRow, 8)
-        BindTheme(function(t) btnRow.BackgroundColor3 = t.Item end)
+        Stroke(btnRow, 1, true)
+        BindTheme(function(t)
+            btnRow.BackgroundColor3 = t.Item
+            btnRow.BackgroundTransparency = GetCardAlpha()
+        end)
 
         local tLbl = Instance.new("TextLabel")
         tLbl.Size = UDim2.new(1, -20, 0, 18)
         tLbl.Position = UDim2.fromOffset(10, hasDesc and 6 or 9)
         tLbl.BackgroundTransparency = 1
+        tLbl.ZIndex = 5
         tLbl.Font = Enum.Font.GothamBold
         tLbl.TextSize = 13
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -493,6 +728,7 @@ local function CreateTab(title)
             dLbl.Size = UDim2.new(1, -20, 0, 16)
             dLbl.Position = UDim2.fromOffset(10, 25)
             dLbl.BackgroundTransparency = 1
+            dLbl.ZIndex = 5
             dLbl.Font = Enum.Font.Gotham
             dLbl.TextSize = 11
             dLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -512,15 +748,21 @@ local function CreateTab(title)
         local row = Instance.new("TextButton")
         row.Size = UDim2.new(1, -6, 0, hasDesc and 48 or 36)
         row.AutoButtonColor = false
+        row.ZIndex = 4
         row.Text = ""
         row.Parent = page
         Corner(row, 8)
-        BindTheme(function(t) row.BackgroundColor3 = t.Item end)
+        Stroke(row, 1, true)
+        BindTheme(function(t)
+            row.BackgroundColor3 = t.Item
+            row.BackgroundTransparency = GetCardAlpha()
+        end)
 
         local tLbl = Instance.new("TextLabel")
         tLbl.Size = UDim2.new(1, -68, 0, 18)
         tLbl.Position = UDim2.fromOffset(10, hasDesc and 6 or 9)
         tLbl.BackgroundTransparency = 1
+        tLbl.ZIndex = 5
         tLbl.Font = Enum.Font.GothamBold
         tLbl.TextSize = 13
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -533,6 +775,7 @@ local function CreateTab(title)
             dLbl.Size = UDim2.new(1, -68, 0, 16)
             dLbl.Position = UDim2.fromOffset(10, 25)
             dLbl.BackgroundTransparency = 1
+            dLbl.ZIndex = 5
             dLbl.Font = Enum.Font.Gotham
             dLbl.TextSize = 11
             dLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -545,18 +788,20 @@ local function CreateTab(title)
         local pill = Instance.new("Frame")
         pill.Size = UDim2.fromOffset(42, 20)
         pill.Position = UDim2.new(1, -52, 0.5, -10)
+        pill.ZIndex = 5
         pill.Parent = row
         Corner(pill, 10)
 
         local knob = Instance.new("Frame")
         knob.Size = UDim2.fromOffset(14, 14)
         knob.Position = val and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3)
-        knob.BackgroundColor3 = Color3.new(1, 1, 1)
+        knob.ZIndex = 6
         knob.Parent = pill
         Corner(knob, 7)
 
         local function Refresh()
-            pill.BackgroundColor3 = val and ActiveTheme.Accent or Color3.fromRGB(60, 68, 84)
+            pill.BackgroundColor3 = val and ActiveTheme.Accent or Color3.fromRGB(75, 85, 102)
+            knob.BackgroundColor3 = (val and ActiveTheme.Bg == Color3.fromRGB(245, 247, 250)) and Color3.new(1, 1, 1) or (val and ActiveTheme.Bg or Color3.new(1, 1, 1))
         end
         BindTheme(Refresh)
 
@@ -576,14 +821,20 @@ local function CreateTab(title)
 
         local box = Instance.new("Frame")
         box.Size = UDim2.new(1, -6, 0, 48)
+        box.ZIndex = 4
         box.Parent = page
         Corner(box, 8)
-        BindTheme(function(t) box.BackgroundColor3 = t.Item end)
+        Stroke(box, 1, true)
+        BindTheme(function(t)
+            box.BackgroundColor3 = t.Item
+            box.BackgroundTransparency = GetCardAlpha()
+        end)
 
         local tLbl = Instance.new("TextLabel")
         tLbl.Size = UDim2.new(1, -20, 0, 20)
         tLbl.Position = UDim2.fromOffset(10, 4)
         tLbl.BackgroundTransparency = 1
+        tLbl.ZIndex = 5
         tLbl.Font = Enum.Font.GothamBold
         tLbl.TextSize = 12
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -595,14 +846,19 @@ local function CreateTab(title)
         track.Size = UDim2.new(1, -20, 0, 10)
         track.Position = UDim2.fromOffset(10, 29)
         track.AutoButtonColor = false
+        track.ZIndex = 5
         track.Text = ""
         track.Parent = box
         Corner(track, 5)
-        BindTheme(function(t) track.BackgroundColor3 = t.Bg end)
+        BindTheme(function(t)
+            track.BackgroundColor3 = t.Bg
+            track.BackgroundTransparency = 0.35
+        end)
 
         local fill = Instance.new("Frame")
         fill.Size = UDim2.fromScale((val - minV) / math.max(1, maxV - minV), 1)
         fill.BorderSizePixel = 0
+        fill.ZIndex = 6
         fill.Parent = track
         Corner(fill, 5)
         BindTheme(function(t) fill.BackgroundColor3 = t.Accent end)
@@ -642,13 +898,19 @@ local function CreateTab(title)
         local container = Instance.new("Frame")
         container.Size = UDim2.new(1, -6, 0, 38)
         container.ClipsDescendants = true
+        container.ZIndex = 4
         container.Parent = page
         Corner(container, 8)
-        BindTheme(function(t) container.BackgroundColor3 = t.Item end)
+        Stroke(container, 1, true)
+        BindTheme(function(t)
+            container.BackgroundColor3 = t.Item
+            container.BackgroundTransparency = GetCardAlpha()
+        end)
 
         local headerBtn = Instance.new("TextButton")
         headerBtn.Size = UDim2.new(1, 0, 0, 38)
         headerBtn.BackgroundTransparency = 1
+        headerBtn.ZIndex = 5
         headerBtn.Text = ""
         headerBtn.Parent = container
 
@@ -656,6 +918,7 @@ local function CreateTab(title)
         tLbl.Size = UDim2.new(1, -20, 1, 0)
         tLbl.Position = UDim2.fromOffset(10, 0)
         tLbl.BackgroundTransparency = 1
+        tLbl.ZIndex = 6
         tLbl.Font = Enum.Font.GothamBold
         tLbl.TextSize = 13
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -667,6 +930,7 @@ local function CreateTab(title)
         listHolder.Size = UDim2.new(1, -16, 0, #values * 28)
         listHolder.Position = UDim2.fromOffset(8, 40)
         listHolder.BackgroundTransparency = 1
+        listHolder.ZIndex = 5
         listHolder.Parent = container
 
         local lLayout = Instance.new("UIListLayout")
@@ -676,6 +940,7 @@ local function CreateTab(title)
         for _, v in ipairs(values) do
             local optBtn = Instance.new("TextButton")
             optBtn.Size = UDim2.new(1, 0, 0, 24)
+            optBtn.ZIndex = 6
             optBtn.Font = Enum.Font.GothamBold
             optBtn.TextSize = 12
             optBtn.Text = tostring(v)
@@ -683,6 +948,7 @@ local function CreateTab(title)
             Corner(optBtn, 6)
             BindTheme(function(t)
                 optBtn.BackgroundColor3 = t.Surface
+                optBtn.BackgroundTransparency = 0.25
                 optBtn.TextColor3 = t.Text
             end)
 
@@ -702,6 +968,53 @@ local function CreateTab(title)
         end)
     end
 
+    function API:AddTextBox(opts)
+        local box = Instance.new("Frame")
+        box.Size = UDim2.new(1, -6, 0, 42)
+        box.ZIndex = 4
+        box.Parent = page
+        Corner(box, 8)
+        Stroke(box, 1, true)
+        BindTheme(function(t)
+            box.BackgroundColor3 = t.Item
+            box.BackgroundTransparency = GetCardAlpha()
+        end)
+
+        local tLbl = Instance.new("TextLabel")
+        tLbl.Size = UDim2.new(0.48, 0, 1, 0)
+        tLbl.Position = UDim2.fromOffset(10, 0)
+        tLbl.BackgroundTransparency = 1
+        tLbl.ZIndex = 5
+        tLbl.Font = Enum.Font.GothamBold
+        tLbl.TextSize = 12
+        tLbl.TextXAlignment = Enum.TextXAlignment.Left
+        tLbl.Text = opts.Title or "Input"
+        tLbl.Parent = box
+        BindTheme(function(t) tLbl.TextColor3 = t.Text end)
+
+        local input = Instance.new("TextBox")
+        input.Size = UDim2.new(0.48, -14, 0, 26)
+        input.Position = UDim2.new(0.52, 4, 0.5, -13)
+        input.ZIndex = 5
+        input.Font = Enum.Font.Gotham
+        input.TextSize = 12
+        input.PlaceholderText = opts.Placeholder or "Enter ID..."
+        input.Text = opts.Default or ""
+        input.ClearTextOnFocus = false
+        input.Parent = box
+        Corner(input, 6)
+        BindTheme(function(t)
+            input.BackgroundColor3 = t.Surface
+            input.BackgroundTransparency = 0.25
+            input.TextColor3 = t.Accent
+            input.PlaceholderColor3 = t.Sub
+        end)
+
+        input.FocusLost:Connect(function()
+            if opts.Callback then opts.Callback(input.Text) end
+        end)
+    end
+
     function API:AddKeybind(opts)
         local keyName = opts.Default or "K"
         local listening = false
@@ -709,15 +1022,21 @@ local function CreateTab(title)
         local row = Instance.new("TextButton")
         row.Size = UDim2.new(1, -6, 0, 38)
         row.AutoButtonColor = false
+        row.ZIndex = 4
         row.Text = ""
         row.Parent = page
         Corner(row, 8)
-        BindTheme(function(t) row.BackgroundColor3 = t.Item end)
+        Stroke(row, 1, true)
+        BindTheme(function(t)
+            row.BackgroundColor3 = t.Item
+            row.BackgroundTransparency = GetCardAlpha()
+        end)
 
         local tLbl = Instance.new("TextLabel")
         tLbl.Size = UDim2.new(1, -90, 1, 0)
         tLbl.Position = UDim2.fromOffset(10, 0)
         tLbl.BackgroundTransparency = 1
+        tLbl.ZIndex = 5
         tLbl.Font = Enum.Font.GothamBold
         tLbl.TextSize = 13
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -728,6 +1047,7 @@ local function CreateTab(title)
         local badge = Instance.new("TextLabel")
         badge.Size = UDim2.fromOffset(72, 24)
         badge.Position = UDim2.new(1, -82, 0.5, -12)
+        badge.ZIndex = 5
         badge.Font = Enum.Font.GothamBold
         badge.TextSize = 12
         badge.Text = keyName
@@ -735,6 +1055,7 @@ local function CreateTab(title)
         Corner(badge, 6)
         BindTheme(function(t)
             badge.BackgroundColor3 = t.Surface
+            badge.BackgroundTransparency = 0.25
             badge.TextColor3 = t.Accent
         end)
 
@@ -757,23 +1078,21 @@ local function CreateTab(title)
 end
 
 --// ============================================================
---// 4. CREATE TABS (COMBAT / VISUALS / INFO / SETTINGS)
+--// 4. CREATE TABS (100% GOTHAM-SAFE SYMBOLS — NO BOXES)
 --// ============================================================
 local Tabs = {
-    Combat = CreateTab("Combat"),
-    Visuals = CreateTab("Visuals"),
-    Info = CreateTab("Info"),
-    Settings = CreateTab("Settings")
+    Combat   = CreateTab("◆  Combat"),
+    Visuals  = CreateTab("◈  Visuals"),
+    Info     = CreateTab("❖  Info"),
+    Settings = CreateTab("⚙  Settings")
 }
 
--- ============================================================
--- TAB 1: COMBAT (UPGRADED AIMBOT)
--- ============================================================
-Tabs.Combat:AddSection("Aimbot Core (Hold Right-Click)")
+-- TAB 1: COMBAT
+Tabs.Combat:AddSection("◆  AIMBOT CORE  [HOLD RIGHT-CLICK]")
 
 Tabs.Combat:AddToggle({
     Title = "Enable Aimbot",
-    Description = "Hard lock onto enemy inside FOV circle",
+    Description = "Lock onto enemy hitbox inside crosshair FOV",
     Default = false,
     Callback = function(v)
         Config.AimEnabled = v
@@ -783,22 +1102,22 @@ Tabs.Combat:AddToggle({
 
 Tabs.Combat:AddToggle({
     Title = "Sticky Target Lock",
-    Description = "Stay locked on current target until release or death",
+    Description = "Stay locked until release or target death",
     Default = true,
     Callback = function(v) Config.StickyLock = v end
 })
 
 Tabs.Combat:AddToggle({
-    Title = "Wall Check (Visibility)",
-    Description = "Only lock targets in direct line of sight",
+    Title = "Wall Check (Line of Sight)",
+    Description = "Ignore enemies behind solid structures",
     Default = false,
     Callback = function(v) Config.WallCheck = v end
 })
 
 Tabs.Combat:AddToggle({
     Title = "Ignore Roblox Friends",
-    Description = "Skip players on your Roblox friends list",
-    Default = true,
+    Description = "Skip players on your friends list",
+    Default = false,
     Callback = function(v) Config.IgnoreFriends = v end
 })
 
@@ -809,11 +1128,11 @@ Tabs.Combat:AddDropdown({
     Callback = function(v) Config.AimPart = v end
 })
 
-Tabs.Combat:AddSection("Aim Tuning & FOV")
+Tabs.Combat:AddSection("★  AIM TUNING & FOV OPTICS")
 
 Tabs.Combat:AddToggle({
     Title = "Show FOV Circle",
-    Description = "Turns Red when locked onto an enemy",
+    Description = "Centered crosshair ring (Turns Red on lock)",
     Default = false,
     Callback = function(v) Config.ShowFOV = v end
 })
@@ -835,17 +1154,15 @@ Tabs.Combat:AddSlider({
 })
 
 Tabs.Combat:AddSlider({
-    Title = "Distance-Scaled Prediction",
+    Title = "Movement Prediction",
     Default = 0,
     Min = 0,
     Max = 25,
     Callback = function(v) Config.Prediction = v / 100 end
 })
 
--- ============================================================
--- TAB 2: VISUALS (PLAYER ESP + BOSS ESP + WORLD)
--- ============================================================
-Tabs.Visuals:AddSection("Player ESP")
+-- TAB 2: VISUALS
+Tabs.Visuals:AddSection("◈  PLAYER ESP  [AUTO-ENABLED]")
 
 Tabs.Visuals:AddToggle({
     Title = "Player ESP",
@@ -883,11 +1200,11 @@ Tabs.Visuals:AddSlider({
     Callback = function(v) Config.MaxESPDistance = v end
 })
 
-Tabs.Visuals:AddSection("Boss ESP (All Folders)")
+Tabs.Visuals:AddSection("◈  BOSS ESP  [SUPERZOMBIE]")
 
 Tabs.Visuals:AddToggle({
     Title = "Boss ESP (SuperZombie)",
-    Description = "Gold Box, Boss Name, Red Health Bar, Distance",
+    Description = "Gold Box, Boss Tag, Red Health Bar & Distance",
     Default = false,
     Callback = function(v)
         Config.BossESP = v
@@ -901,7 +1218,7 @@ Tabs.Visuals:AddToggle({
     end
 })
 
-Tabs.Visuals:AddSection("World & Camera")
+Tabs.Visuals:AddSection("◈  WORLD & CAMERA OPTICS")
 
 Tabs.Visuals:AddToggle({
     Title = "Fullbright (Night Vision)",
@@ -926,22 +1243,20 @@ Tabs.Visuals:AddSlider({
     Callback = function(v) Config.CustomCamFOV = v end
 })
 
--- ============================================================
 -- TAB 3: INFO
--- ============================================================
-Tabs.Info:AddSection("Game Information")
+Tabs.Info:AddSection("❖  SESSION & SERVER INTEL")
 Tabs.Info:AddParagraph({
     Title = "Session Details",
     Content = string.format("• Experience: %s\n• Place ID: %d\n• Job ID: %s", GameName, game.PlaceId, string.sub(game.JobId, 1, 18) .. "...")
 })
 
-Tabs.Info:AddSection("Environment")
+Tabs.Info:AddSection("❖  CLIENT PERFORMANCE")
 local ClientInfoParagraph = Tabs.Info:AddParagraph({
-    Title = "Client Performance",
+    Title = "Live Telemetry",
     Content = string.format("• Executor: %s\n• Platform: %s\n• FPS: --\n• Ping: -- ms\n• Memory: -- MB", ExecutorName, isMobile and "Mobile" or "PC")
 })
 
-Tabs.Info:AddSection("Community")
+Tabs.Info:AddSection("★  SPECTER COMMUNITY")
 Tabs.Info:AddParagraph({ Title = "Specter Hub", Content = "• Developer: x2Nexus\n• discord.gg/m52X2RRxsB" })
 Tabs.Info:AddButton({
     Title = "Copy Discord Invite",
@@ -966,18 +1281,94 @@ task.spawn(function()
     end
 end)
 
--- ============================================================
 -- TAB 4: SETTINGS
--- ============================================================
-Tabs.Settings:AddSection("Appearance")
+Tabs.Settings:AddSection("⚙  TRANSPARENT FRAMES & WALLPAPER")
+
+Tabs.Settings:AddToggle({
+    Title = "Transparent Function Frames",
+    Description = "Make feature boxes transparent to reveal background",
+    Default = true,
+    Callback = function(v)
+        Config.TransparentCards = v
+        RefreshAllThemes()
+    end
+})
+
+Tabs.Settings:AddSlider({
+    Title = "Function Frame Transparency (%)",
+    Default = 78,
+    Min = 0,
+    Max = 100,
+    Callback = function(v)
+        Config.CardTransparency = v / 100
+        RefreshAllThemes()
+    end
+})
+
+Tabs.Settings:AddSlider({
+    Title = "UI Window Transparency (%)",
+    Default = 12,
+    Min = 0,
+    Max = 80,
+    Callback = function(v)
+        Config.UITransparency = v / 100
+        RefreshAllThemes()
+    end
+})
+
 Tabs.Settings:AddDropdown({
     Title = "UI Theme",
     Values = ThemeNames,
-    Default = "Arctic Frost",
+    Default = "Obsidian Black",
     Callback = function(v) SetTheme(v) end
 })
 
-Tabs.Settings:AddSection("Utility Controls")
+Tabs.Settings:AddToggle({
+    Title = "Show UI Background Image",
+    Description = "Display logo or custom wallpaper inside UI",
+    Default = true,
+    Callback = function(v)
+        Config.BgImageEnabled = v
+        UI.BgImage.Visible = v
+    end
+})
+
+Tabs.Settings:AddToggle({
+    Title = "Fill / Crop Wallpaper",
+    Description = "Stretch wallpaper to fill full UI window",
+    Default = false,
+    Callback = function(v)
+        Config.BgCropMode = v
+        UI.BgImage.ScaleType = v and Enum.ScaleType.Crop or Enum.ScaleType.Fit
+    end
+})
+
+Tabs.Settings:AddTextBox({
+    Title = "Custom Wallpaper Image ID",
+    Placeholder = "Asset ID (e.g. 134948262267804)",
+    Default = "134948262267804",
+    Callback = function(txt)
+        local cleanId = string.match(txt, "%d+")
+        if cleanId then
+            Config.BgImageId = cleanId
+            UI.BgImage.Image = "rbxthumb://type=Asset&id=" .. cleanId .. "&w=420&h=420"
+            Notify("Specter Hub", "Wallpaper updated: " .. cleanId, 2.5)
+        end
+    end
+})
+
+Tabs.Settings:AddSlider({
+    Title = "Wallpaper Transparency (%)",
+    Default = 42,
+    Min = 0,
+    Max = 95,
+    Callback = function(v)
+        Config.BgImageAlpha = v
+        UI.BgImage.ImageTransparency = v / 100
+    end
+})
+
+Tabs.Settings:AddSection("⚙  UTILITY & SERVER CONTROLS")
 TrackConn(Player.Idled:Connect(function()
     if Config.AntiAFK then
         Services.VirtualUser:CaptureController()
@@ -1026,14 +1417,13 @@ Tabs.Settings:AddButton({
     end
 })
 
-Tabs.Settings:AddSection("Navigation & Unload")
+Tabs.Settings:AddSection("⚙  NAVIGATION & UNLOAD")
 Tabs.Settings:AddKeybind({
     Title = "Menu Toggle Key",
     Default = "K",
     ChangedCallback = function(newKey)
         if typeof(newKey) == "EnumItem" then
             Config.ToggleKey = newKey
-            UI.FloatBtn.Text = "Specter [" .. newKey.Name .. "]"
         end
     end
 })
@@ -1051,7 +1441,7 @@ TrackConn(Services.UserInputService.InputBegan:Connect(function(input, gp)
 end))
 
 --// ============================================================
---// 5. DRAWING ESP & UPGRADED AIMBOT ENGINE
+--// 5. DRAWING ESP & FIXED STICKY AIMBOT ENGINE
 --// ============================================================
 local HasDrawing = (typeof(Drawing) == "table" or typeof(Drawing) == "userdata") and Drawing.new ~= nil
 local function SafeDraw(kind)
@@ -1079,7 +1469,7 @@ TrackConn(Services.UserInputService.InputEnded:Connect(function(input)
     end
 end))
 
--- Player ESP Setup
+-- Player ESP
 local function CreatePlayerESP(plr)
     if plr == Player or State.ESPCache[plr] then return end
     local boxOut = SafeDraw("Square"); boxOut.Thickness = 3; boxOut.Filled = false; boxOut.Color = Color3.new(0, 0, 0); boxOut.Visible = false
@@ -1108,7 +1498,7 @@ for _, p in ipairs(Services.Players:GetPlayers()) do CreatePlayerESP(p) end
 TrackConn(Services.Players.PlayerAdded:Connect(CreatePlayerESP))
 TrackConn(Services.Players.PlayerRemoving:Connect(RemovePlayerESP))
 
--- Boss ESP Setup (Scans entire Workspace hierarchy)
+-- Boss ESP
 local function GetModelRoot(model)
     return model:FindFirstChild("HumanoidRootPart")
         or model.PrimaryPart
@@ -1273,7 +1663,7 @@ TrackConn(Services.RunService.RenderStepped:Connect(function()
     end
 end))
 
--- Raycast WallCheck
+-- Smart Raycast WallCheck
 local RayParams = RaycastParams.new()
 RayParams.FilterType = Enum.RaycastFilterType.Exclude
 RayParams.IgnoreWater = true
@@ -1284,7 +1674,12 @@ local function HasLineOfSight(cam, targetChar, targetPart)
     local dir = targetPart.Position - origin
     RayParams.FilterDescendantsInstances = { Player.Character, targetChar }
     local hit = workspace:Raycast(origin, dir, RayParams)
-    return hit == nil
+    if not hit then return true end
+    local inst = hit.Instance
+    if inst and (not inst.CanCollide or inst.Transparency >= 0.85 or inst:FindFirstAncestorOfClass("Accessory")) then
+        return true
+    end
+    return false
 end
 
 local function GetTargetPart(char)
@@ -1305,14 +1700,19 @@ local function IsValidAimTarget(plr, cam)
     return part
 end
 
+local function GetCrosshairPos(cam)
+    local vp = cam.ViewportSize
+    return Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+end
+
 local function FindBestTarget(cam)
-    -- Sticky Lock: ใช้เป้าหมายเดิมก่อนถ้ายังไม่หลุด FOV ไกลเกินไป
+    local centerPos = GetCrosshairPos(cam)
+
     if Config.StickyLock and State.LockedTarget then
         local part = IsValidAimTarget(State.LockedTarget, cam)
         if part then
-            local sp, onScr = cam:WorldToViewportPoint(part.Position)
-            local dist2D = (Vector2.new(sp.X, sp.Y) - Services.UserInputService:GetMouseLocation()).Magnitude
-            if onScr and sp.Z > 0 and dist2D <= (Config.AimFOV * 1.35) then
+            local sp = cam:WorldToViewportPoint(part.Position)
+            if sp.Z > 0 then
                 return part
             end
         end
@@ -1322,15 +1722,14 @@ local function FindBestTarget(cam)
     local closestPart = nil
     local closestPlr = nil
     local shortest = Config.AimFOV
-    local mousePos = Services.UserInputService:GetMouseLocation()
 
     for _, plr in ipairs(Services.Players:GetPlayers()) do
         local part = IsValidAimTarget(plr, cam)
         if part then
             local sp, onScr = cam:WorldToViewportPoint(part.Position)
             if onScr and sp.Z > 0 then
-                local dist2D = (Vector2.new(sp.X, sp.Y) - mousePos).Magnitude
-                if dist2D < shortest then
+                local dist2D = (Vector2.new(sp.X, sp.Y) - centerPos).Magnitude
+                if dist2D <= shortest then
                     shortest = dist2D
                     closestPart = part
                     closestPlr = plr
@@ -1343,21 +1742,20 @@ local function FindBestTarget(cam)
     return closestPart
 end
 
--- Hard-Lock Camera Override (RenderPriority.Last)
-Services.RunService:BindToRenderStep("SpecterAimbot_V25", Enum.RenderPriority.Last.Value, function()
+Services.RunService:BindToRenderStep("SpecterAimbot_V29", Enum.RenderPriority.Last.Value + 500, function()
     local cam = workspace.CurrentCamera
     if not cam then return end
 
-    local mousePos = Services.UserInputService:GetMouseLocation()
+    local centerPos = GetCrosshairPos(cam)
     FOVCircle.Radius = Config.AimFOV
-    FOVCircle.Position = mousePos
+    FOVCircle.Position = centerPos
     FOVCircle.Visible = Config.ShowFOV
 
     local isAiming = State.RightClickHeld or Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
     if Config.AimEnabled and isAiming then
         local targetPart = FindBestTarget(cam)
         if targetPart then
-            FOVCircle.Color = Color3.fromRGB(255, 65, 85) -- เปลี่ยนวงเป็นสีแดงตอนล็อกติด
+            FOVCircle.Color = Color3.fromRGB(255, 65, 85)
             local worldDist = (targetPart.Position - cam.CFrame.Position).Magnitude
             local vel = targetPart.AssemblyLinearVelocity or Vector3.zero
             local leadTime = (worldDist / 1000) * Config.Prediction
@@ -1372,19 +1770,19 @@ Services.RunService:BindToRenderStep("SpecterAimbot_V25", Enum.RenderPriority.La
             end
             return
         end
+    else
+        State.LockedTarget = nil
     end
 
-    State.LockedTarget = nil
     FOVCircle.Color = ActiveTheme.Accent
 end)
 
--- Unload Button (วางไว้ท้ายสุดหลังสร้างระบบครบเพื่อล้างทุกอย่างเกลี้ยง)
 Tabs.Settings:AddButton({
     Title = "Unload Specter Hub",
     Description = "Cleanly remove UI, ESP drawings, and unbind Aimbot",
     Callback = function()
         State.Alive = false
-        pcall(function() Services.RunService:UnbindFromRenderStep("SpecterAimbot_V25") end)
+        pcall(function() Services.RunService:UnbindFromRenderStep("SpecterAimbot_V29") end)
         for _, c in ipairs(State.Connections) do pcall(function() c:Disconnect() end) end
         pcall(function() FOVCircle:Remove() end)
         for p in pairs(State.ESPCache) do RemovePlayerESP(p) end
@@ -1399,4 +1797,4 @@ Tabs.Settings:AddButton({
     end
 })
 
-Notify("Specter Hub v2.5", "Loaded! Press [K] or top-left pill to toggle.", 4)
+Notify("Specter Hub v2.9", "Avatar & Anonymous Toggle Ready!", 4)

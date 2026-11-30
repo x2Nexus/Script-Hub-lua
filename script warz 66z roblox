@@ -1,0 +1,1402 @@
+--// ============================================================
+--// SPECTER HUB v2.5 | WARZ 66Z EDITION (COMPLETE STANDALONE)
+--// ============================================================
+
+local Services = {
+    Players = game:GetService("Players"),
+    UserInputService = game:GetService("UserInputService"),
+    RunService = game:GetService("RunService"),
+    HttpService = game:GetService("HttpService"),
+    MarketplaceService = game:GetService("MarketplaceService"),
+    Stats = game:GetService("Stats"),
+    VirtualUser = game:GetService("VirtualUser"),
+    TeleportService = game:GetService("TeleportService"),
+    TweenService = game:GetService("TweenService"),
+    Lighting = game:GetService("Lighting"),
+    CoreGui = game:GetService("CoreGui")
+}
+
+local Player = Services.Players.LocalPlayer
+local isMobile = Services.UserInputService.TouchEnabled and not Services.UserInputService.MouseEnabled and not Services.UserInputService.KeyboardEnabled
+local ExecutorName = (identifyexecutor and identifyexecutor()) or "Unknown Executor"
+local GuiParent = (pcall(function() return Services.CoreGui.Name end) and Services.CoreGui) or Player:WaitForChild("PlayerGui")
+
+local okInfo, gameInfo = pcall(function()
+    return Services.MarketplaceService:GetProductInfo(game.PlaceId)
+end)
+local GameName = (okInfo and gameInfo and gameInfo.Name) or "WarZ 66Z"
+
+-- ล้างสคริปต์เก่าถ้าเคยรันค้างไว้
+if GuiParent:FindFirstChild("SpecterHub_V25") then
+    GuiParent.SpecterHub_V25:Destroy()
+end
+pcall(function() Services.RunService:UnbindFromRenderStep("SpecterAimbot_V25") end)
+
+--// ============================================================
+--// 1. CONFIGURATION & RUNTIME STATE
+--// ============================================================
+local Config = {
+    ToggleKey = Enum.KeyCode.K,
+    AntiAFK = true,
+
+    -- Combat
+    AimEnabled = false,
+    StickyLock = true,
+    WallCheck = false,
+    IgnoreFriends = true,
+    AimPart = "Head",
+    AimSmoothness = 1, -- 1 = Hard Lock 100%
+    Prediction = 0,    -- 0 - 25
+    ShowFOV = false,
+    AimFOV = 150,
+
+    -- Visuals
+    PlayerESP = false,
+    ShowNames = true,
+    ShowHealth = true,
+    ShowDistance = true,
+    MaxESPDistance = 1500,
+    BossESP = false,
+
+    -- World
+    Fullbright = false,
+    CustomCamFOV = 70
+}
+
+local State = {
+    Alive = true,
+    RightClickHeld = false,
+    LockedTarget = nil,
+    Connections = {},
+    ESPCache = {},
+    BossCache = {},
+    FriendCache = {},
+    DefaultLighting = {
+        Ambient = Services.Lighting.Ambient,
+        OutdoorAmbient = Services.Lighting.OutdoorAmbient,
+        Brightness = Services.Lighting.Brightness,
+        ClockTime = Services.Lighting.ClockTime,
+        FogEnd = Services.Lighting.FogEnd
+    }
+}
+
+local function TrackConn(conn)
+    table.insert(State.Connections, conn)
+    return conn
+end
+
+local function IsFriend(targetPlayer)
+    if not Config.IgnoreFriends or not targetPlayer then return false end
+    local uid = targetPlayer.UserId
+    if State.FriendCache[uid] ~= nil then
+        return State.FriendCache[uid]
+    end
+    local ok, res = pcall(function()
+        return Player:IsFriendsWith(uid)
+    end)
+    State.FriendCache[uid] = (ok and res) or false
+    return State.FriendCache[uid]
+end
+
+--// ============================================================
+--// 2. THEME ENGINE (FLUENT PALETTES)
+--// ============================================================
+local Themes = {
+    ["Arctic Frost"] = { Bg = Color3.fromRGB(15, 19, 27), Surface = Color3.fromRGB(22, 28, 40), Item = Color3.fromRGB(30, 38, 54), Accent = Color3.fromRGB(56, 189, 248), Text = Color3.fromRGB(240, 246, 255), Sub = Color3.fromRGB(148, 163, 184) },
+    ["Cyanic"]       = { Bg = Color3.fromRGB(11, 15, 22), Surface = Color3.fromRGB(17, 24, 34), Item = Color3.fromRGB(24, 34, 48), Accent = Color3.fromRGB(0, 225, 255),   Text = Color3.fromRGB(235, 250, 255), Sub = Color3.fromRGB(130, 165, 185) },
+    ["Blood Red"]    = { Bg = Color3.fromRGB(20, 12, 14), Surface = Color3.fromRGB(30, 18, 22), Item = Color3.fromRGB(44, 24, 30), Accent = Color3.fromRGB(239, 68, 68),   Text = Color3.fromRGB(255, 240, 242), Sub = Color3.fromRGB(185, 135, 142) },
+    ["Amber Glow"]   = { Bg = Color3.fromRGB(22, 17, 11), Surface = Color3.fromRGB(34, 26, 16), Item = Color3.fromRGB(48, 36, 22), Accent = Color3.fromRGB(245, 158, 11),  Text = Color3.fromRGB(255, 248, 235), Sub = Color3.fromRGB(190, 165, 130) },
+    ["Royal Blue"]   = { Bg = Color3.fromRGB(12, 16, 30), Surface = Color3.fromRGB(18, 25, 46), Item = Color3.fromRGB(26, 36, 66), Accent = Color3.fromRGB(59, 130, 246),  Text = Color3.fromRGB(238, 244, 255), Sub = Color3.fromRGB(140, 158, 198) },
+    ["Deep Ocean"]   = { Bg = Color3.fromRGB(10, 20, 26), Surface = Color3.fromRGB(15, 30, 38), Item = Color3.fromRGB(22, 42, 54), Accent = Color3.fromRGB(20, 184, 166),  Text = Color3.fromRGB(235, 252, 250), Sub = Color3.fromRGB(130, 175, 172) },
+    ["Deep Violet"]  = { Bg = Color3.fromRGB(18, 13, 28), Surface = Color3.fromRGB(27, 20, 42), Item = Color3.fromRGB(38, 28, 58), Accent = Color3.fromRGB(168, 85, 247),  Text = Color3.fromRGB(248, 240, 255), Sub = Color3.fromRGB(168, 145, 195) },
+    ["Pearl White"]  = { Bg = Color3.fromRGB(28, 30, 36), Surface = Color3.fromRGB(38, 41, 48), Item = Color3.fromRGB(50, 54, 64), Accent = Color3.fromRGB(226, 232, 240), Text = Color3.fromRGB(255, 255, 255), Sub = Color3.fromRGB(180, 186, 198) },
+    ["Midnight Blue"]= { Bg = Color3.fromRGB(10, 12, 22), Surface = Color3.fromRGB(16, 20, 35), Item = Color3.fromRGB(24, 30, 52), Accent = Color3.fromRGB(99, 102, 241),  Text = Color3.fromRGB(240, 242, 255), Sub = Color3.fromRGB(142, 148, 185) },
+    ["Cotton Candy"] = { Bg = Color3.fromRGB(24, 16, 26), Surface = Color3.fromRGB(36, 24, 38), Item = Color3.fromRGB(50, 34, 54), Accent = Color3.fromRGB(244, 114, 182), Text = Color3.fromRGB(255, 242, 250), Sub = Color3.fromRGB(195, 155, 180) }
+}
+local ThemeNames = { "Arctic Frost", "Cyanic", "Blood Red", "Amber Glow", "Royal Blue", "Deep Ocean", "Deep Violet", "Pearl White", "Midnight Blue", "Cotton Candy" }
+local ActiveTheme = Themes["Arctic Frost"]
+local ThemeListeners = {}
+
+local function BindTheme(fn)
+    table.insert(ThemeListeners, fn)
+    fn(ActiveTheme)
+end
+
+local function SetTheme(name)
+    if Themes[name] then
+        ActiveTheme = Themes[name]
+        for _, fn in ipairs(ThemeListeners) do
+            pcall(fn, ActiveTheme)
+        end
+    end
+end
+
+--// ============================================================
+--// 3. INSTANT STANDALONE UI BUILDER
+--// ============================================================
+local UI = {}
+UI.ScreenGui = Instance.new("ScreenGui")
+UI.ScreenGui.Name = "SpecterHub_V25"
+UI.ScreenGui.ResetOnSpawn = false
+UI.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+UI.ScreenGui.Parent = GuiParent
+
+local function Corner(parent, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 8)
+    c.Parent = parent
+    return c
+end
+
+local function Stroke(parent, thick)
+    local s = Instance.new("UIStroke")
+    s.Thickness = thick or 1.2
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = parent
+    BindTheme(function(t) s.Color = t.Accent end)
+    return s
+end
+
+-- Toast Notifications
+UI.ToastHolder = Instance.new("Frame")
+UI.ToastHolder.Size = UDim2.new(0, 260, 1, -24)
+UI.ToastHolder.Position = UDim2.new(1, -274, 0, 12)
+UI.ToastHolder.BackgroundTransparency = 1
+UI.ToastHolder.Parent = UI.ScreenGui
+
+local ToastLayout = Instance.new("UIListLayout")
+ToastLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+ToastLayout.Padding = UDim.new(0, 8)
+ToastLayout.Parent = UI.ToastHolder
+
+local function Notify(title, content, duration)
+    local toast = Instance.new("Frame")
+    toast.Size = UDim2.new(1, 0, 0, 54)
+    toast.BackgroundColor3 = ActiveTheme.Surface
+    toast.Parent = UI.ToastHolder
+    Corner(toast, 8)
+    Stroke(toast, 1.2)
+
+    local tLbl = Instance.new("TextLabel")
+    tLbl.Size = UDim2.new(1, -16, 0, 18)
+    tLbl.Position = UDim2.fromOffset(10, 6)
+    tLbl.BackgroundTransparency = 1
+    tLbl.Font = Enum.Font.GothamBold
+    tLbl.TextSize = 13
+    tLbl.TextXAlignment = Enum.TextXAlignment.Left
+    tLbl.TextColor3 = ActiveTheme.Accent
+    tLbl.Text = title
+    tLbl.Parent = toast
+
+    local cLbl = Instance.new("TextLabel")
+    cLbl.Size = UDim2.new(1, -16, 0, 20)
+    cLbl.Position = UDim2.fromOffset(10, 25)
+    cLbl.BackgroundTransparency = 1
+    cLbl.Font = Enum.Font.Gotham
+    cLbl.TextSize = 12
+    cLbl.TextXAlignment = Enum.TextXAlignment.Left
+    cLbl.TextColor3 = ActiveTheme.Text
+    cLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    cLbl.Text = content
+    cLbl.Parent = toast
+
+    task.delay(duration or 3, function()
+        if toast and toast.Parent then toast:Destroy() end
+    end)
+end
+
+-- Mini Floating Toggle Pill (สะดวกทั้ง PC และมือถือ)
+UI.FloatBtn = Instance.new("TextButton")
+UI.FloatBtn.Size = UDim2.fromOffset(108, 30)
+UI.FloatBtn.Position = UDim2.new(0, 14, 0, 14)
+UI.FloatBtn.Font = Enum.Font.GothamBold
+UI.FloatBtn.TextSize = 12
+UI.FloatBtn.Text = "Specter [K]"
+UI.FloatBtn.Parent = UI.ScreenGui
+Corner(UI.FloatBtn, 8)
+Stroke(UI.FloatBtn, 1.2)
+BindTheme(function(t)
+    UI.FloatBtn.BackgroundColor3 = t.Surface
+    UI.FloatBtn.TextColor3 = t.Accent
+end)
+
+-- Main Window
+UI.Main = Instance.new("Frame")
+UI.Main.Size = isMobile and UDim2.fromOffset(480, 350) or UDim2.fromOffset(590, 445)
+UI.Main.Position = UDim2.fromScale(0.5, 0.5)
+UI.Main.AnchorPoint = Vector2.new(0.5, 0.5)
+UI.Main.Parent = UI.ScreenGui
+Corner(UI.Main, 12)
+Stroke(UI.Main, 1.5)
+BindTheme(function(t) UI.Main.BackgroundColor3 = t.Bg end)
+
+UI.TopBar = Instance.new("Frame")
+UI.TopBar.Size = UDim2.new(1, 0, 0, 44)
+UI.TopBar.Parent = UI.Main
+Corner(UI.TopBar, 12)
+BindTheme(function(t) UI.TopBar.BackgroundColor3 = t.Surface end)
+
+local Logo = Instance.new("ImageLabel")
+Logo.Size = UDim2.fromOffset(26, 26)
+Logo.Position = UDim2.fromOffset(12, 9)
+Logo.BackgroundTransparency = 1
+Logo.Image = "rbxthumb://type=Asset&id=134948262267804&w=420&h=420"
+Logo.Parent = UI.TopBar
+
+local WinTitle = Instance.new("TextLabel")
+WinTitle.Size = UDim2.new(1, -170, 1, 0)
+WinTitle.Position = UDim2.fromOffset(46, 0)
+WinTitle.BackgroundTransparency = 1
+WinTitle.Font = Enum.Font.GothamBold
+WinTitle.TextSize = 14
+WinTitle.TextXAlignment = Enum.TextXAlignment.Left
+WinTitle.Text = "Specter Hub v2.5  |  " .. GameName
+WinTitle.TextTruncate = Enum.TextTruncate.AtEnd
+WinTitle.Parent = UI.TopBar
+BindTheme(function(t) WinTitle.TextColor3 = t.Text end)
+
+local PlatformTag = Instance.new("TextLabel")
+PlatformTag.Size = UDim2.fromOffset(54, 22)
+PlatformTag.Position = UDim2.new(1, -104, 0.5, -11)
+PlatformTag.Font = Enum.Font.GothamBold
+PlatformTag.TextSize = 11
+PlatformTag.Text = isMobile and "Mobile" or "PC"
+PlatformTag.Parent = UI.TopBar
+Corner(PlatformTag, 6)
+BindTheme(function(t)
+    PlatformTag.BackgroundColor3 = t.Accent
+    PlatformTag.TextColor3 = t.Bg
+end)
+
+UI.MinBtn = Instance.new("TextButton")
+UI.MinBtn.Size = UDim2.fromOffset(28, 24)
+UI.MinBtn.Position = UDim2.new(1, -40, 0.5, -12)
+UI.MinBtn.Font = Enum.Font.GothamBold
+UI.MinBtn.TextSize = 14
+UI.MinBtn.Text = "—"
+UI.MinBtn.Parent = UI.TopBar
+Corner(UI.MinBtn, 6)
+BindTheme(function(t)
+    UI.MinBtn.BackgroundColor3 = t.Item
+    UI.MinBtn.TextColor3 = t.Text
+end)
+
+-- Dragging
+do
+    local dragging, dragStart, startPos
+    TrackConn(UI.TopBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = UI.Main.Position
+        end
+    end))
+    TrackConn(Services.UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            UI.Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end))
+    TrackConn(Services.UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+end
+
+local SideWidth = isMobile and 122 or 146
+UI.Sidebar = Instance.new("Frame")
+UI.Sidebar.Size = UDim2.new(0, SideWidth, 1, -56)
+UI.Sidebar.Position = UDim2.fromOffset(10, 50)
+UI.Sidebar.Parent = UI.Main
+Corner(UI.Sidebar, 10)
+BindTheme(function(t) UI.Sidebar.BackgroundColor3 = t.Surface end)
+
+UI.TabList = Instance.new("Frame")
+UI.TabList.Size = UDim2.new(1, -12, 1, -64)
+UI.TabList.Position = UDim2.fromOffset(6, 8)
+UI.TabList.BackgroundTransparency = 1
+UI.TabList.Parent = UI.Sidebar
+
+local TabLayout = Instance.new("UIListLayout")
+TabLayout.Padding = UDim.new(0, 6)
+TabLayout.Parent = UI.TabList
+
+local UserCard = Instance.new("Frame")
+UserCard.Size = UDim2.new(1, -12, 0, 46)
+UserCard.Position = UDim2.new(0, 6, 1, -52)
+UserCard.Parent = UI.Sidebar
+Corner(UserCard, 8)
+BindTheme(function(t) UserCard.BackgroundColor3 = t.Item end)
+
+local UserDisp = Instance.new("TextLabel")
+UserDisp.Size = UDim2.new(1, -12, 0, 18)
+UserDisp.Position = UDim2.fromOffset(8, 5)
+UserDisp.BackgroundTransparency = 1
+UserDisp.Font = Enum.Font.GothamBold
+UserDisp.TextSize = 12
+UserDisp.TextXAlignment = Enum.TextXAlignment.Left
+UserDisp.TextTruncate = Enum.TextTruncate.AtEnd
+UserDisp.Text = Player.DisplayName
+UserDisp.Parent = UserCard
+BindTheme(function(t) UserDisp.TextColor3 = t.Text end)
+
+local UserSub = Instance.new("TextLabel")
+UserSub.Size = UDim2.new(1, -12, 0, 16)
+UserSub.Position = UDim2.fromOffset(8, 23)
+UserSub.BackgroundTransparency = 1
+UserSub.Font = Enum.Font.Gotham
+UserSub.TextSize = 11
+UserSub.TextXAlignment = Enum.TextXAlignment.Left
+UserSub.TextTruncate = Enum.TextTruncate.AtEnd
+UserSub.Text = "@" .. Player.Name
+UserSub.Parent = UserCard
+BindTheme(function(t) UserSub.TextColor3 = t.Sub end)
+
+UI.ContentArea = Instance.new("Frame")
+UI.ContentArea.Size = UDim2.new(1, -(SideWidth + 26), 1, -56)
+UI.ContentArea.Position = UDim2.fromOffset(SideWidth + 16, 50)
+UI.ContentArea.Parent = UI.Main
+Corner(UI.ContentArea, 10)
+BindTheme(function(t) UI.ContentArea.BackgroundColor3 = t.Surface end)
+
+UI.AllTabs = {}
+UI.ActiveTab = nil
+
+local function CreateTab(title)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 34)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 13
+    btn.Text = title
+    btn.AutoButtonColor = false
+    btn.Parent = UI.TabList
+    Corner(btn, 7)
+
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, -12, 1, -12)
+    page.Position = UDim2.fromOffset(6, 6)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 4
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.Visible = false
+    page.Parent = UI.ContentArea
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 7)
+    layout.Parent = page
+
+    local tabObj = { Btn = btn, Page = page }
+
+    local function SelectTab()
+        UI.ActiveTab = tabObj
+        for _, item in ipairs(UI.AllTabs) do
+            local isCur = (item == tabObj)
+            item.Page.Visible = isCur
+            item.Btn.BackgroundColor3 = isCur and ActiveTheme.Accent or ActiveTheme.Item
+            item.Btn.TextColor3 = isCur and ActiveTheme.Bg or ActiveTheme.Text
+        end
+    end
+
+    BindTheme(function(t)
+        local isCur = (UI.ActiveTab == tabObj)
+        btn.BackgroundColor3 = isCur and t.Accent or t.Item
+        btn.TextColor3 = isCur and t.Bg or t.Text
+        page.ScrollBarImageColor3 = t.Accent
+    end)
+
+    btn.MouseButton1Click:Connect(SelectTab)
+    table.insert(UI.AllTabs, tabObj)
+    if #UI.AllTabs == 1 then SelectTab() end
+
+    local API = {}
+
+    function API:AddSection(text)
+        local sec = Instance.new("TextLabel")
+        sec.Size = UDim2.new(1, -6, 0, 22)
+        sec.BackgroundTransparency = 1
+        sec.Font = Enum.Font.GothamBold
+        sec.TextSize = 12
+        sec.TextXAlignment = Enum.TextXAlignment.Left
+        sec.Text = "  " .. string.upper(text)
+        sec.Parent = page
+        BindTheme(function(t) sec.TextColor3 = t.Accent end)
+    end
+
+    function API:AddParagraph(opts)
+        local box = Instance.new("Frame")
+        box.Size = UDim2.new(1, -6, 0, 0)
+        box.AutomaticSize = Enum.AutomaticSize.Y
+        box.Parent = page
+        Corner(box, 8)
+        BindTheme(function(t) box.BackgroundColor3 = t.Item end)
+
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 8); pad.PaddingBottom = UDim.new(0, 8)
+        pad.PaddingLeft = UDim.new(0, 10); pad.PaddingRight = UDim.new(0, 10)
+        pad.Parent = box
+
+        local pLayout = Instance.new("UIListLayout")
+        pLayout.Padding = UDim.new(0, 4)
+        pLayout.Parent = box
+
+        local tLbl = Instance.new("TextLabel")
+        tLbl.Size = UDim2.new(1, 0, 0, 18)
+        tLbl.BackgroundTransparency = 1
+        tLbl.Font = Enum.Font.GothamBold
+        tLbl.TextSize = 13
+        tLbl.TextXAlignment = Enum.TextXAlignment.Left
+        tLbl.Text = opts.Title or ""
+        tLbl.Parent = box
+        BindTheme(function(t) tLbl.TextColor3 = t.Text end)
+
+        local dLbl = Instance.new("TextLabel")
+        dLbl.Size = UDim2.new(1, 0, 0, 0)
+        dLbl.AutomaticSize = Enum.AutomaticSize.Y
+        dLbl.BackgroundTransparency = 1
+        dLbl.Font = Enum.Font.Gotham
+        dLbl.TextSize = 12
+        dLbl.TextWrapped = true
+        dLbl.TextXAlignment = Enum.TextXAlignment.Left
+        dLbl.Text = opts.Content or ""
+        dLbl.Parent = box
+        BindTheme(function(t) dLbl.TextColor3 = t.Sub end)
+
+        return { SetDesc = function(_, txt) dLbl.Text = txt end }
+    end
+
+    function API:AddButton(opts)
+        local hasDesc = opts.Description and opts.Description ~= ""
+        local btnRow = Instance.new("TextButton")
+        btnRow.Size = UDim2.new(1, -6, 0, hasDesc and 48 or 36)
+        btnRow.AutoButtonColor = false
+        btnRow.Text = ""
+        btnRow.Parent = page
+        Corner(btnRow, 8)
+        BindTheme(function(t) btnRow.BackgroundColor3 = t.Item end)
+
+        local tLbl = Instance.new("TextLabel")
+        tLbl.Size = UDim2.new(1, -20, 0, 18)
+        tLbl.Position = UDim2.fromOffset(10, hasDesc and 6 or 9)
+        tLbl.BackgroundTransparency = 1
+        tLbl.Font = Enum.Font.GothamBold
+        tLbl.TextSize = 13
+        tLbl.TextXAlignment = Enum.TextXAlignment.Left
+        tLbl.Text = opts.Title or "Button"
+        tLbl.Parent = btnRow
+        BindTheme(function(t) tLbl.TextColor3 = t.Text end)
+
+        if hasDesc then
+            local dLbl = Instance.new("TextLabel")
+            dLbl.Size = UDim2.new(1, -20, 0, 16)
+            dLbl.Position = UDim2.fromOffset(10, 25)
+            dLbl.BackgroundTransparency = 1
+            dLbl.Font = Enum.Font.Gotham
+            dLbl.TextSize = 11
+            dLbl.TextXAlignment = Enum.TextXAlignment.Left
+            dLbl.Text = opts.Description
+            dLbl.Parent = btnRow
+            BindTheme(function(t) dLbl.TextColor3 = t.Sub end)
+        end
+
+        btnRow.MouseButton1Click:Connect(function()
+            if opts.Callback then opts.Callback() end
+        end)
+    end
+
+    function API:AddToggle(opts)
+        local val = opts.Default or false
+        local hasDesc = opts.Description and opts.Description ~= ""
+        local row = Instance.new("TextButton")
+        row.Size = UDim2.new(1, -6, 0, hasDesc and 48 or 36)
+        row.AutoButtonColor = false
+        row.Text = ""
+        row.Parent = page
+        Corner(row, 8)
+        BindTheme(function(t) row.BackgroundColor3 = t.Item end)
+
+        local tLbl = Instance.new("TextLabel")
+        tLbl.Size = UDim2.new(1, -68, 0, 18)
+        tLbl.Position = UDim2.fromOffset(10, hasDesc and 6 or 9)
+        tLbl.BackgroundTransparency = 1
+        tLbl.Font = Enum.Font.GothamBold
+        tLbl.TextSize = 13
+        tLbl.TextXAlignment = Enum.TextXAlignment.Left
+        tLbl.Text = opts.Title or "Toggle"
+        tLbl.Parent = row
+        BindTheme(function(t) tLbl.TextColor3 = t.Text end)
+
+        if hasDesc then
+            local dLbl = Instance.new("TextLabel")
+            dLbl.Size = UDim2.new(1, -68, 0, 16)
+            dLbl.Position = UDim2.fromOffset(10, 25)
+            dLbl.BackgroundTransparency = 1
+            dLbl.Font = Enum.Font.Gotham
+            dLbl.TextSize = 11
+            dLbl.TextXAlignment = Enum.TextXAlignment.Left
+            dLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            dLbl.Text = opts.Description
+            dLbl.Parent = row
+            BindTheme(function(t) dLbl.TextColor3 = t.Sub end)
+        end
+
+        local pill = Instance.new("Frame")
+        pill.Size = UDim2.fromOffset(42, 20)
+        pill.Position = UDim2.new(1, -52, 0.5, -10)
+        pill.Parent = row
+        Corner(pill, 10)
+
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.fromOffset(14, 14)
+        knob.Position = val and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3)
+        knob.BackgroundColor3 = Color3.new(1, 1, 1)
+        knob.Parent = pill
+        Corner(knob, 7)
+
+        local function Refresh()
+            pill.BackgroundColor3 = val and ActiveTheme.Accent or Color3.fromRGB(60, 68, 84)
+        end
+        BindTheme(Refresh)
+
+        row.MouseButton1Click:Connect(function()
+            val = not val
+            Refresh()
+            Services.TweenService:Create(knob, TweenInfo.new(0.14), {
+                Position = val and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3)
+            }):Play()
+            if opts.Callback then opts.Callback(val) end
+        end)
+    end
+
+    function API:AddSlider(opts)
+        local minV, maxV = opts.Min or 0, opts.Max or 100
+        local val = math.clamp(opts.Default or minV, minV, maxV)
+
+        local box = Instance.new("Frame")
+        box.Size = UDim2.new(1, -6, 0, 48)
+        box.Parent = page
+        Corner(box, 8)
+        BindTheme(function(t) box.BackgroundColor3 = t.Item end)
+
+        local tLbl = Instance.new("TextLabel")
+        tLbl.Size = UDim2.new(1, -20, 0, 20)
+        tLbl.Position = UDim2.fromOffset(10, 4)
+        tLbl.BackgroundTransparency = 1
+        tLbl.Font = Enum.Font.GothamBold
+        tLbl.TextSize = 12
+        tLbl.TextXAlignment = Enum.TextXAlignment.Left
+        tLbl.Text = string.format("%s: %d", opts.Title or "Slider", val)
+        tLbl.Parent = box
+        BindTheme(function(t) tLbl.TextColor3 = t.Text end)
+
+        local track = Instance.new("TextButton")
+        track.Size = UDim2.new(1, -20, 0, 10)
+        track.Position = UDim2.fromOffset(10, 29)
+        track.AutoButtonColor = false
+        track.Text = ""
+        track.Parent = box
+        Corner(track, 5)
+        BindTheme(function(t) track.BackgroundColor3 = t.Bg end)
+
+        local fill = Instance.new("Frame")
+        fill.Size = UDim2.fromScale((val - minV) / math.max(1, maxV - minV), 1)
+        fill.BorderSizePixel = 0
+        fill.Parent = track
+        Corner(fill, 5)
+        BindTheme(function(t) fill.BackgroundColor3 = t.Accent end)
+
+        local sliding = false
+        local function UpdateSlider(input)
+            local rel = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
+            val = math.floor(minV + (maxV - minV) * rel + 0.5)
+            fill.Size = UDim2.fromScale(rel, 1)
+            tLbl.Text = string.format("%s: %d", opts.Title or "Slider", val)
+            if opts.Callback then opts.Callback(val) end
+        end
+
+        track.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                sliding = true
+                UpdateSlider(input)
+            end
+        end)
+        TrackConn(Services.UserInputService.InputChanged:Connect(function(input)
+            if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                UpdateSlider(input)
+            end
+        end))
+        TrackConn(Services.UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                sliding = false
+            end
+        end))
+    end
+
+    function API:AddDropdown(opts)
+        local values = opts.Values or {}
+        local current = opts.Default or values[1] or ""
+        local open = false
+
+        local container = Instance.new("Frame")
+        container.Size = UDim2.new(1, -6, 0, 38)
+        container.ClipsDescendants = true
+        container.Parent = page
+        Corner(container, 8)
+        BindTheme(function(t) container.BackgroundColor3 = t.Item end)
+
+        local headerBtn = Instance.new("TextButton")
+        headerBtn.Size = UDim2.new(1, 0, 0, 38)
+        headerBtn.BackgroundTransparency = 1
+        headerBtn.Text = ""
+        headerBtn.Parent = container
+
+        local tLbl = Instance.new("TextLabel")
+        tLbl.Size = UDim2.new(1, -20, 1, 0)
+        tLbl.Position = UDim2.fromOffset(10, 0)
+        tLbl.BackgroundTransparency = 1
+        tLbl.Font = Enum.Font.GothamBold
+        tLbl.TextSize = 13
+        tLbl.TextXAlignment = Enum.TextXAlignment.Left
+        tLbl.Text = string.format("%s:  %s  ▼", opts.Title or "Select", tostring(current))
+        tLbl.Parent = headerBtn
+        BindTheme(function(t) tLbl.TextColor3 = t.Text end)
+
+        local listHolder = Instance.new("Frame")
+        listHolder.Size = UDim2.new(1, -16, 0, #values * 28)
+        listHolder.Position = UDim2.fromOffset(8, 40)
+        listHolder.BackgroundTransparency = 1
+        listHolder.Parent = container
+
+        local lLayout = Instance.new("UIListLayout")
+        lLayout.Padding = UDim.new(0, 4)
+        lLayout.Parent = listHolder
+
+        for _, v in ipairs(values) do
+            local optBtn = Instance.new("TextButton")
+            optBtn.Size = UDim2.new(1, 0, 0, 24)
+            optBtn.Font = Enum.Font.GothamBold
+            optBtn.TextSize = 12
+            optBtn.Text = tostring(v)
+            optBtn.Parent = listHolder
+            Corner(optBtn, 6)
+            BindTheme(function(t)
+                optBtn.BackgroundColor3 = t.Surface
+                optBtn.TextColor3 = t.Text
+            end)
+
+            optBtn.MouseButton1Click:Connect(function()
+                current = v
+                open = false
+                tLbl.Text = string.format("%s:  %s  ▼", opts.Title or "Select", tostring(current))
+                container.Size = UDim2.new(1, -6, 0, 38)
+                if opts.Callback then opts.Callback(current) end
+            end)
+        end
+
+        headerBtn.MouseButton1Click:Connect(function()
+            open = not open
+            tLbl.Text = string.format("%s:  %s  %s", opts.Title or "Select", tostring(current), open and "▲" or "▼")
+            container.Size = open and UDim2.new(1, -6, 0, 46 + (#values * 28)) or UDim2.new(1, -6, 0, 38)
+        end)
+    end
+
+    function API:AddKeybind(opts)
+        local keyName = opts.Default or "K"
+        local listening = false
+
+        local row = Instance.new("TextButton")
+        row.Size = UDim2.new(1, -6, 0, 38)
+        row.AutoButtonColor = false
+        row.Text = ""
+        row.Parent = page
+        Corner(row, 8)
+        BindTheme(function(t) row.BackgroundColor3 = t.Item end)
+
+        local tLbl = Instance.new("TextLabel")
+        tLbl.Size = UDim2.new(1, -90, 1, 0)
+        tLbl.Position = UDim2.fromOffset(10, 0)
+        tLbl.BackgroundTransparency = 1
+        tLbl.Font = Enum.Font.GothamBold
+        tLbl.TextSize = 13
+        tLbl.TextXAlignment = Enum.TextXAlignment.Left
+        tLbl.Text = opts.Title or "Keybind"
+        tLbl.Parent = row
+        BindTheme(function(t) tLbl.TextColor3 = t.Text end)
+
+        local badge = Instance.new("TextLabel")
+        badge.Size = UDim2.fromOffset(72, 24)
+        badge.Position = UDim2.new(1, -82, 0.5, -12)
+        badge.Font = Enum.Font.GothamBold
+        badge.TextSize = 12
+        badge.Text = keyName
+        badge.Parent = row
+        Corner(badge, 6)
+        BindTheme(function(t)
+            badge.BackgroundColor3 = t.Surface
+            badge.TextColor3 = t.Accent
+        end)
+
+        row.MouseButton1Click:Connect(function()
+            listening = true
+            badge.Text = "..."
+        end)
+
+        TrackConn(Services.UserInputService.InputBegan:Connect(function(input)
+            if listening and input.UserInputType == Enum.UserInputType.Keyboard then
+                listening = false
+                keyName = input.KeyCode.Name
+                badge.Text = keyName
+                if opts.ChangedCallback then opts.ChangedCallback(input.KeyCode) end
+            end
+        end))
+    end
+
+    return API
+end
+
+--// ============================================================
+--// 4. CREATE TABS (COMBAT / VISUALS / INFO / SETTINGS)
+--// ============================================================
+local Tabs = {
+    Combat = CreateTab("Combat"),
+    Visuals = CreateTab("Visuals"),
+    Info = CreateTab("Info"),
+    Settings = CreateTab("Settings")
+}
+
+-- ============================================================
+-- TAB 1: COMBAT (UPGRADED AIMBOT)
+-- ============================================================
+Tabs.Combat:AddSection("Aimbot Core (Hold Right-Click)")
+
+Tabs.Combat:AddToggle({
+    Title = "Enable Aimbot",
+    Description = "Hard lock onto enemy inside FOV circle",
+    Default = false,
+    Callback = function(v)
+        Config.AimEnabled = v
+        if not v then State.LockedTarget = nil end
+    end
+})
+
+Tabs.Combat:AddToggle({
+    Title = "Sticky Target Lock",
+    Description = "Stay locked on current target until release or death",
+    Default = true,
+    Callback = function(v) Config.StickyLock = v end
+})
+
+Tabs.Combat:AddToggle({
+    Title = "Wall Check (Visibility)",
+    Description = "Only lock targets in direct line of sight",
+    Default = false,
+    Callback = function(v) Config.WallCheck = v end
+})
+
+Tabs.Combat:AddToggle({
+    Title = "Ignore Roblox Friends",
+    Description = "Skip players on your Roblox friends list",
+    Default = true,
+    Callback = function(v) Config.IgnoreFriends = v end
+})
+
+Tabs.Combat:AddDropdown({
+    Title = "Target Hitbox",
+    Values = { "Head", "UpperTorso", "HumanoidRootPart" },
+    Default = "Head",
+    Callback = function(v) Config.AimPart = v end
+})
+
+Tabs.Combat:AddSection("Aim Tuning & FOV")
+
+Tabs.Combat:AddToggle({
+    Title = "Show FOV Circle",
+    Description = "Turns Red when locked onto an enemy",
+    Default = false,
+    Callback = function(v) Config.ShowFOV = v end
+})
+
+Tabs.Combat:AddSlider({
+    Title = "FOV Radius",
+    Default = 150,
+    Min = 30,
+    Max = 600,
+    Callback = function(v) Config.AimFOV = v end
+})
+
+Tabs.Combat:AddSlider({
+    Title = "Smoothness (1 = Instant Hard-Lock)",
+    Default = 1,
+    Min = 1,
+    Max = 10,
+    Callback = function(v) Config.AimSmoothness = v end
+})
+
+Tabs.Combat:AddSlider({
+    Title = "Distance-Scaled Prediction",
+    Default = 0,
+    Min = 0,
+    Max = 25,
+    Callback = function(v) Config.Prediction = v / 100 end
+})
+
+-- ============================================================
+-- TAB 2: VISUALS (PLAYER ESP + BOSS ESP + WORLD)
+-- ============================================================
+Tabs.Visuals:AddSection("Player ESP")
+
+Tabs.Visuals:AddToggle({
+    Title = "Player ESP",
+    Description = "2D Box, Dynamic Health Bar, Name & Distance",
+    Default = false,
+    Callback = function(v)
+        Config.PlayerESP = v
+        if not v then
+            for _, d in pairs(State.ESPCache) do
+                d.BoxOutline.Visible = false; d.Box.Visible = false
+                d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                d.Name.Visible = false; d.Distance.Visible = false
+            end
+        end
+    end
+})
+
+Tabs.Visuals:AddToggle({
+    Title = "Show Player Name",
+    Default = true,
+    Callback = function(v) Config.ShowNames = v end
+})
+
+Tabs.Visuals:AddToggle({
+    Title = "Show Health Bar",
+    Default = true,
+    Callback = function(v) Config.ShowHealth = v end
+})
+
+Tabs.Visuals:AddSlider({
+    Title = "Max ESP Distance (m)",
+    Default = 1500,
+    Min = 200,
+    Max = 3500,
+    Callback = function(v) Config.MaxESPDistance = v end
+})
+
+Tabs.Visuals:AddSection("Boss ESP (All Folders)")
+
+Tabs.Visuals:AddToggle({
+    Title = "Boss ESP (SuperZombie)",
+    Description = "Gold Box, Boss Name, Red Health Bar, Distance",
+    Default = false,
+    Callback = function(v)
+        Config.BossESP = v
+        if not v then
+            for _, d in pairs(State.BossCache) do
+                d.BoxOutline.Visible = false; d.Box.Visible = false
+                d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                d.Name.Visible = false; d.Distance.Visible = false
+            end
+        end
+    end
+})
+
+Tabs.Visuals:AddSection("World & Camera")
+
+Tabs.Visuals:AddToggle({
+    Title = "Fullbright (Night Vision)",
+    Description = "Clear night visibility without NVG",
+    Default = false,
+    Callback = function(v)
+        Config.Fullbright = v
+        if not v then
+            Services.Lighting.Ambient = State.DefaultLighting.Ambient
+            Services.Lighting.OutdoorAmbient = State.DefaultLighting.OutdoorAmbient
+            Services.Lighting.Brightness = State.DefaultLighting.Brightness
+            Services.Lighting.FogEnd = State.DefaultLighting.FogEnd
+        end
+    end
+})
+
+Tabs.Visuals:AddSlider({
+    Title = "Camera Field of View (FOV)",
+    Default = 70,
+    Min = 70,
+    Max = 115,
+    Callback = function(v) Config.CustomCamFOV = v end
+})
+
+-- ============================================================
+-- TAB 3: INFO
+-- ============================================================
+Tabs.Info:AddSection("Game Information")
+Tabs.Info:AddParagraph({
+    Title = "Session Details",
+    Content = string.format("• Experience: %s\n• Place ID: %d\n• Job ID: %s", GameName, game.PlaceId, string.sub(game.JobId, 1, 18) .. "...")
+})
+
+Tabs.Info:AddSection("Environment")
+local ClientInfoParagraph = Tabs.Info:AddParagraph({
+    Title = "Client Performance",
+    Content = string.format("• Executor: %s\n• Platform: %s\n• FPS: --\n• Ping: -- ms\n• Memory: -- MB", ExecutorName, isMobile and "Mobile" or "PC")
+})
+
+Tabs.Info:AddSection("Community")
+Tabs.Info:AddParagraph({ Title = "Specter Hub", Content = "• Developer: x2Nexus\n• discord.gg/m52X2RRxsB" })
+Tabs.Info:AddButton({
+    Title = "Copy Discord Invite",
+    Description = "Copy official Discord server link to clipboard",
+    Callback = function()
+        if setclipboard then
+            setclipboard("https://discord.gg/m52X2RRxsB")
+            Notify("Specter Hub", "Discord link copied!", 3)
+        end
+    end
+})
+
+task.spawn(function()
+    while State.Alive do
+        pcall(function()
+            local fps = math.floor(1 / Services.RunService.RenderStepped:Wait())
+            local ping = math.floor(Services.Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+            local mem = math.floor((gcinfo and gcinfo()) or collectgarbage("count"))
+            ClientInfoParagraph:SetDesc(string.format("• Executor: %s\n• Platform: %s\n• FPS: %d\n• Ping: %d ms\n• Memory: %d MB", ExecutorName, isMobile and "Mobile" or "PC", fps, ping, mem))
+        end)
+        task.wait(1)
+    end
+end)
+
+-- ============================================================
+-- TAB 4: SETTINGS
+-- ============================================================
+Tabs.Settings:AddSection("Appearance")
+Tabs.Settings:AddDropdown({
+    Title = "UI Theme",
+    Values = ThemeNames,
+    Default = "Arctic Frost",
+    Callback = function(v) SetTheme(v) end
+})
+
+Tabs.Settings:AddSection("Utility Controls")
+TrackConn(Player.Idled:Connect(function()
+    if Config.AntiAFK then
+        Services.VirtualUser:CaptureController()
+        Services.VirtualUser:ClickButton2(Vector2.new())
+    end
+end))
+
+Tabs.Settings:AddToggle({
+    Title = "Anti-AFK",
+    Description = "Prevent idle kick while camping",
+    Default = true,
+    Callback = function(v)
+        Config.AntiAFK = v
+        Notify("Specter Hub", "Anti-AFK " .. (v and "Enabled" or "Disabled"), 2.5)
+    end
+})
+
+Tabs.Settings:AddButton({
+    Title = "Rejoin Server",
+    Description = "Reconnect to the current server",
+    Callback = function()
+        Notify("Specter Hub", "Rejoining...", 2)
+        task.wait(0.8)
+        Services.TeleportService:Teleport(game.PlaceId, Player)
+    end
+})
+
+Tabs.Settings:AddButton({
+    Title = "Server Hop",
+    Description = "Join another public server with open slots",
+    Callback = function()
+        Notify("Specter Hub", "Searching for server...", 2)
+        task.spawn(function()
+            local sOk, data = pcall(function()
+                return Services.HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+            end)
+            if sOk and data and data.data then
+                for _, s in ipairs(data.data) do
+                    if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                        Services.TeleportService:TeleportToPlaceInstance(game.PlaceId, s.id, Player)
+                        break
+                    end
+                end
+            end
+        end)
+    end
+})
+
+Tabs.Settings:AddSection("Navigation & Unload")
+Tabs.Settings:AddKeybind({
+    Title = "Menu Toggle Key",
+    Default = "K",
+    ChangedCallback = function(newKey)
+        if typeof(newKey) == "EnumItem" then
+            Config.ToggleKey = newKey
+            UI.FloatBtn.Text = "Specter [" .. newKey.Name .. "]"
+        end
+    end
+})
+
+local function ToggleMenu()
+    UI.Main.Visible = not UI.Main.Visible
+end
+UI.MinBtn.MouseButton1Click:Connect(ToggleMenu)
+UI.FloatBtn.MouseButton1Click:Connect(ToggleMenu)
+
+TrackConn(Services.UserInputService.InputBegan:Connect(function(input, gp)
+    if not gp and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == Config.ToggleKey then
+        ToggleMenu()
+    end
+end))
+
+--// ============================================================
+--// 5. DRAWING ESP & UPGRADED AIMBOT ENGINE
+--// ============================================================
+local HasDrawing = (typeof(Drawing) == "table" or typeof(Drawing) == "userdata") and Drawing.new ~= nil
+local function SafeDraw(kind)
+    if HasDrawing then return Drawing.new(kind) end
+    return { Visible = false, Remove = function() end }
+end
+
+local FOVCircle = SafeDraw("Circle")
+FOVCircle.Thickness = 1.6
+FOVCircle.NumSides = 64
+FOVCircle.Radius = Config.AimFOV
+FOVCircle.Filled = false
+FOVCircle.Color = Color3.fromRGB(0, 185, 255)
+FOVCircle.Visible = false
+
+TrackConn(Services.UserInputService.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        State.RightClickHeld = true
+    end
+end))
+TrackConn(Services.UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        State.RightClickHeld = false
+        State.LockedTarget = nil
+    end
+end))
+
+-- Player ESP Setup
+local function CreatePlayerESP(plr)
+    if plr == Player or State.ESPCache[plr] then return end
+    local boxOut = SafeDraw("Square"); boxOut.Thickness = 3; boxOut.Filled = false; boxOut.Color = Color3.new(0, 0, 0); boxOut.Visible = false
+    local box = SafeDraw("Square"); box.Thickness = 1.4; box.Filled = false; box.Color = Color3.new(1, 1, 1); box.Visible = false
+    local hpBg = SafeDraw("Square"); hpBg.Thickness = 1; hpBg.Filled = true; hpBg.Color = Color3.new(0, 0, 0); hpBg.Visible = false
+    local hpBar = SafeDraw("Square"); hpBar.Thickness = 1; hpBar.Filled = true; hpBar.Color = Color3.fromRGB(0, 255, 110); hpBar.Visible = false
+    local nameTxt = SafeDraw("Text"); nameTxt.Size = 13; nameTxt.Center = true; nameTxt.Outline = true; nameTxt.Color = Color3.new(1, 1, 1); nameTxt.Font = 2; nameTxt.Visible = false
+    local distTxt = SafeDraw("Text"); distTxt.Size = 12; distTxt.Center = true; distTxt.Outline = true; distTxt.Color = Color3.fromRGB(220, 230, 245); distTxt.Font = 2; distTxt.Visible = false
+
+    State.ESPCache[plr] = { BoxOutline = boxOut, Box = box, HealthBg = hpBg, HealthBar = hpBar, Name = nameTxt, Distance = distTxt }
+end
+
+local function RemovePlayerESP(plr)
+    local d = State.ESPCache[plr]
+    if d then
+        pcall(function()
+            d.BoxOutline:Remove(); d.Box:Remove()
+            d.HealthBg:Remove(); d.HealthBar:Remove()
+            d.Name:Remove(); d.Distance:Remove()
+        end)
+        State.ESPCache[plr] = nil
+    end
+end
+
+for _, p in ipairs(Services.Players:GetPlayers()) do CreatePlayerESP(p) end
+TrackConn(Services.Players.PlayerAdded:Connect(CreatePlayerESP))
+TrackConn(Services.Players.PlayerRemoving:Connect(RemovePlayerESP))
+
+-- Boss ESP Setup (Scans entire Workspace hierarchy)
+local function GetModelRoot(model)
+    return model:FindFirstChild("HumanoidRootPart")
+        or model.PrimaryPart
+        or model:FindFirstChild("UpperTorso")
+        or model:FindFirstChild("Torso")
+        or model:FindFirstChildWhichIsA("BasePart")
+end
+
+local function RegisterBoss(obj)
+    if not obj:IsA("Model") or State.BossCache[obj] then return end
+    local lower = string.lower(obj.Name)
+    if not (string.find(lower, "superzombie") or string.find(lower, ":boss:")) then return end
+
+    local displayName = string.match(obj.Name, "^([^_:]+)") or obj.Name
+    local boxOut = SafeDraw("Square"); boxOut.Thickness = 3; boxOut.Filled = false; boxOut.Color = Color3.new(0, 0, 0); boxOut.Visible = false
+    local box = SafeDraw("Square"); box.Thickness = 2; box.Filled = false; box.Color = Color3.fromRGB(255, 200, 0); box.Visible = false
+    local hpBg = SafeDraw("Square"); hpBg.Thickness = 1; hpBg.Filled = true; hpBg.Color = Color3.new(0, 0, 0); hpBg.Visible = false
+    local hpBar = SafeDraw("Square"); hpBar.Thickness = 1; hpBar.Filled = true; hpBar.Color = Color3.fromRGB(255, 65, 65); hpBar.Visible = false
+    local nameTxt = SafeDraw("Text"); nameTxt.Text = "[BOSS] " .. displayName; nameTxt.Size = 14; nameTxt.Center = true; nameTxt.Outline = true; nameTxt.Color = Color3.fromRGB(255, 215, 0); nameTxt.Font = 2; nameTxt.Visible = false
+    local distTxt = SafeDraw("Text"); distTxt.Size = 13; distTxt.Center = true; distTxt.Outline = true; distTxt.Color = Color3.new(1, 1, 1); distTxt.Font = 2; distTxt.Visible = false
+
+    State.BossCache[obj] = { BoxOutline = boxOut, Box = box, HealthBg = hpBg, HealthBar = hpBar, Name = nameTxt, Distance = distTxt }
+end
+
+local function RemoveBoss(obj)
+    local d = State.BossCache[obj]
+    if d then
+        pcall(function()
+            d.BoxOutline:Remove(); d.Box:Remove()
+            d.HealthBg:Remove(); d.HealthBar:Remove()
+            d.Name:Remove(); d.Distance:Remove()
+        end)
+        State.BossCache[obj] = nil
+    end
+end
+
+for _, desc in ipairs(workspace:GetDescendants()) do RegisterBoss(desc) end
+TrackConn(workspace.DescendantAdded:Connect(RegisterBoss))
+TrackConn(workspace.DescendantRemoving:Connect(RemoveBoss))
+
+-- ESP + World Render Loop
+TrackConn(Services.RunService.RenderStepped:Connect(function()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+
+    if Config.CustomCamFOV > 70 then
+        cam.FieldOfView = Config.CustomCamFOV
+    end
+
+    if Config.Fullbright then
+        Services.Lighting.Ambient = Color3.fromRGB(185, 195, 210)
+        Services.Lighting.OutdoorAmbient = Color3.fromRGB(185, 195, 210)
+        Services.Lighting.Brightness = 2
+        Services.Lighting.ClockTime = 14
+        Services.Lighting.FogEnd = 100000
+    end
+
+    local myChar = Player.Character
+    local myRoot = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Head"))
+
+    if Config.PlayerESP then
+        for plr, d in pairs(State.ESPCache) do
+            local char = plr.Character or workspace:FindFirstChild(plr.Name)
+            local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head"))
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+            if char and hrp and (not hum or hum.Health > 0) then
+                local dist = myRoot and math.floor((myRoot.Position - hrp.Position).Magnitude) or 0
+                local pos, onScreen = cam:WorldToViewportPoint(hrp.Position)
+
+                if onScreen and pos.Z > 0 and dist <= Config.MaxESPDistance then
+                    local scale = 1 / (pos.Z * math.tan(math.rad(cam.FieldOfView * 0.5)) * 2) * 100
+                    local w = math.max(14, math.floor(40 * scale))
+                    local h = math.max(22, math.floor(62 * scale))
+                    local x = math.floor(pos.X - w / 2)
+                    local y = math.floor(pos.Y - h / 2)
+
+                    local isFr = IsFriend(plr)
+                    local boxCol = isFr and Color3.fromRGB(80, 220, 255) or Color3.new(1, 1, 1)
+
+                    d.BoxOutline.Size = Vector2.new(w, h); d.BoxOutline.Position = Vector2.new(x, y); d.BoxOutline.Visible = true
+                    d.Box.Size = Vector2.new(w, h); d.Box.Position = Vector2.new(x, y); d.Box.Color = boxCol; d.Box.Visible = true
+
+                    if Config.ShowHealth then
+                        local pct = hum and math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1) or 1
+                        local barH = math.floor(h * pct)
+                        d.HealthBg.Size = Vector2.new(5, h + 2); d.HealthBg.Position = Vector2.new(x - 8, y - 1); d.HealthBg.Visible = true
+                        d.HealthBar.Size = Vector2.new(3, barH); d.HealthBar.Position = Vector2.new(x - 7, y + (h - barH))
+                        d.HealthBar.Color = Color3.fromRGB(math.floor(255 * (1 - pct)), math.floor(255 * pct), 60)
+                        d.HealthBar.Visible = true
+                    else
+                        d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                    end
+
+                    d.Name.Visible = Config.ShowNames
+                    if Config.ShowNames then
+                        d.Name.Text = isFr and ("[FRIEND] " .. plr.DisplayName) or plr.DisplayName
+                        d.Name.Color = boxCol
+                        d.Name.Position = Vector2.new(pos.X, y - 16)
+                    end
+
+                    d.Distance.Text = string.format("[%dm]", dist)
+                    d.Distance.Position = Vector2.new(pos.X, y + h + 2)
+                    d.Distance.Visible = true
+                else
+                    d.BoxOutline.Visible = false; d.Box.Visible = false
+                    d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                    d.Name.Visible = false; d.Distance.Visible = false
+                end
+            else
+                d.BoxOutline.Visible = false; d.Box.Visible = false
+                d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                d.Name.Visible = false; d.Distance.Visible = false
+            end
+        end
+    end
+
+    if Config.BossESP then
+        for bossModel, d in pairs(State.BossCache) do
+            if not bossModel or not bossModel.Parent then
+                RemoveBoss(bossModel)
+            else
+                local root = GetModelRoot(bossModel)
+                local hum = bossModel:FindFirstChildOfClass("Humanoid")
+                if root and (not hum or hum.Health > 0) then
+                    local pos, onScreen = cam:WorldToViewportPoint(root.Position)
+                    if onScreen and pos.Z > 0 then
+                        local scale = 1 / (pos.Z * math.tan(math.rad(cam.FieldOfView * 0.5)) * 2) * 100
+                        local w = math.max(20, math.floor(54 * scale))
+                        local h = math.max(30, math.floor(76 * scale))
+                        local x = math.floor(pos.X - w / 2)
+                        local y = math.floor(pos.Y - h / 2)
+
+                        d.BoxOutline.Size = Vector2.new(w, h); d.BoxOutline.Position = Vector2.new(x, y); d.BoxOutline.Visible = true
+                        d.Box.Size = Vector2.new(w, h); d.Box.Position = Vector2.new(x, y); d.Box.Visible = true
+
+                        if hum and hum.MaxHealth > 0 then
+                            local pct = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+                            local barH = math.floor(h * pct)
+                            d.HealthBg.Size = Vector2.new(6, h + 2); d.HealthBg.Position = Vector2.new(x - 10, y - 1); d.HealthBg.Visible = true
+                            d.HealthBar.Size = Vector2.new(4, barH); d.HealthBar.Position = Vector2.new(x - 9, y + (h - barH)); d.HealthBar.Visible = true
+                        else
+                            d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                        end
+
+                        d.Name.Position = Vector2.new(pos.X, y - 18); d.Name.Visible = true
+                        local dist = myRoot and math.floor((myRoot.Position - root.Position).Magnitude) or 0
+                        d.Distance.Text = string.format("[%dm]", dist)
+                        d.Distance.Position = Vector2.new(pos.X, y + h + 2); d.Distance.Visible = true
+                    else
+                        d.BoxOutline.Visible = false; d.Box.Visible = false
+                        d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                        d.Name.Visible = false; d.Distance.Visible = false
+                    end
+                else
+                    d.BoxOutline.Visible = false; d.Box.Visible = false
+                    d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                    d.Name.Visible = false; d.Distance.Visible = false
+                end
+            end
+        end
+    end
+end))
+
+-- Raycast WallCheck
+local RayParams = RaycastParams.new()
+RayParams.FilterType = Enum.RaycastFilterType.Exclude
+RayParams.IgnoreWater = true
+
+local function HasLineOfSight(cam, targetChar, targetPart)
+    if not Config.WallCheck then return true end
+    local origin = cam.CFrame.Position
+    local dir = targetPart.Position - origin
+    RayParams.FilterDescendantsInstances = { Player.Character, targetChar }
+    local hit = workspace:Raycast(origin, dir, RayParams)
+    return hit == nil
+end
+
+local function GetTargetPart(char)
+    return char:FindFirstChild(Config.AimPart, true)
+        or char:FindFirstChild("Head", true)
+        or char:FindFirstChild("HumanoidRootPart", true)
+end
+
+local function IsValidAimTarget(plr, cam)
+    if not plr or plr == Player or IsFriend(plr) then return nil end
+    local char = plr.Character or workspace:FindFirstChild(plr.Name)
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Health <= 0 then return nil end
+    local part = GetTargetPart(char)
+    if not part then return nil end
+    if not HasLineOfSight(cam, char, part) then return nil end
+    return part
+end
+
+local function FindBestTarget(cam)
+    -- Sticky Lock: ใช้เป้าหมายเดิมก่อนถ้ายังไม่หลุด FOV ไกลเกินไป
+    if Config.StickyLock and State.LockedTarget then
+        local part = IsValidAimTarget(State.LockedTarget, cam)
+        if part then
+            local sp, onScr = cam:WorldToViewportPoint(part.Position)
+            local dist2D = (Vector2.new(sp.X, sp.Y) - Services.UserInputService:GetMouseLocation()).Magnitude
+            if onScr and sp.Z > 0 and dist2D <= (Config.AimFOV * 1.35) then
+                return part
+            end
+        end
+        State.LockedTarget = nil
+    end
+
+    local closestPart = nil
+    local closestPlr = nil
+    local shortest = Config.AimFOV
+    local mousePos = Services.UserInputService:GetMouseLocation()
+
+    for _, plr in ipairs(Services.Players:GetPlayers()) do
+        local part = IsValidAimTarget(plr, cam)
+        if part then
+            local sp, onScr = cam:WorldToViewportPoint(part.Position)
+            if onScr and sp.Z > 0 then
+                local dist2D = (Vector2.new(sp.X, sp.Y) - mousePos).Magnitude
+                if dist2D < shortest then
+                    shortest = dist2D
+                    closestPart = part
+                    closestPlr = plr
+                end
+            end
+        end
+    end
+
+    State.LockedTarget = closestPlr
+    return closestPart
+end
+
+-- Hard-Lock Camera Override (RenderPriority.Last)
+Services.RunService:BindToRenderStep("SpecterAimbot_V25", Enum.RenderPriority.Last.Value, function()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+
+    local mousePos = Services.UserInputService:GetMouseLocation()
+    FOVCircle.Radius = Config.AimFOV
+    FOVCircle.Position = mousePos
+    FOVCircle.Visible = Config.ShowFOV
+
+    local isAiming = State.RightClickHeld or Services.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+    if Config.AimEnabled and isAiming then
+        local targetPart = FindBestTarget(cam)
+        if targetPart then
+            FOVCircle.Color = Color3.fromRGB(255, 65, 85) -- เปลี่ยนวงเป็นสีแดงตอนล็อกติด
+            local worldDist = (targetPart.Position - cam.CFrame.Position).Magnitude
+            local vel = targetPart.AssemblyLinearVelocity or Vector3.zero
+            local leadTime = (worldDist / 1000) * Config.Prediction
+            local aimPos = targetPart.Position + (vel * leadTime)
+            local goalCF = CFrame.new(cam.CFrame.Position, aimPos)
+
+            if Config.AimSmoothness <= 1 then
+                cam.CFrame = goalCF
+            else
+                local alpha = math.clamp(1.1 - (Config.AimSmoothness * 0.1), 0.15, 0.95)
+                cam.CFrame = cam.CFrame:Lerp(goalCF, alpha)
+            end
+            return
+        end
+    end
+
+    State.LockedTarget = nil
+    FOVCircle.Color = ActiveTheme.Accent
+end)
+
+-- Unload Button (วางไว้ท้ายสุดหลังสร้างระบบครบเพื่อล้างทุกอย่างเกลี้ยง)
+Tabs.Settings:AddButton({
+    Title = "Unload Specter Hub",
+    Description = "Cleanly remove UI, ESP drawings, and unbind Aimbot",
+    Callback = function()
+        State.Alive = false
+        pcall(function() Services.RunService:UnbindFromRenderStep("SpecterAimbot_V25") end)
+        for _, c in ipairs(State.Connections) do pcall(function() c:Disconnect() end) end
+        pcall(function() FOVCircle:Remove() end)
+        for p in pairs(State.ESPCache) do RemovePlayerESP(p) end
+        for b in pairs(State.BossCache) do RemoveBoss(b) end
+        if Config.Fullbright then
+            Services.Lighting.Ambient = State.DefaultLighting.Ambient
+            Services.Lighting.OutdoorAmbient = State.DefaultLighting.OutdoorAmbient
+            Services.Lighting.Brightness = State.DefaultLighting.Brightness
+            Services.Lighting.FogEnd = State.DefaultLighting.FogEnd
+        end
+        UI.ScreenGui:Destroy()
+    end
+})
+
+Notify("Specter Hub v2.5", "Loaded! Press [K] or top-left pill to toggle.", 4)

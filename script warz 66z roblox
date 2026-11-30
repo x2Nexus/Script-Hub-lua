@@ -850,7 +850,7 @@ Tabs.Visuals:AddSection("Player ESP")
 Tabs.Visuals:AddToggle({
     Title = "Player ESP",
     Description = "2D Box, Dynamic Health Bar, Name & Distance",
-    Default = false,
+    Default = true,
     Callback = function(v)
         Config.PlayerESP = v
         if not v then

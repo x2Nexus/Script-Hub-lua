@@ -51,7 +51,7 @@ local Config = {
     AimFOV = 150,
 
     -- Visuals
-    PlayerESP = false,
+    PlayerESP = true,
     ShowNames = true,
     ShowHealth = true,
     ShowDistance = true,
